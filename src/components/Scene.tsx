@@ -13,8 +13,13 @@ import {
   type SceneTemplate,
 } from "@/lib/scenes";
 import {
+  duckAmbience,
   playLandedSound,
   playMissSound,
+  resolveAmbienceKind,
+  restoreAmbience,
+  startAmbience,
+  stopAmbience,
   unlockSfx,
 } from "@/lib/sfx";
 import {
@@ -268,6 +273,7 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
         }
       }
       stopWarmStream();
+      stopAmbience();
       if (audioRef.current) audioRef.current.pause();
       revokeCurrentAudio();
     };
@@ -462,6 +468,7 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
     if (!template) return;
     unlockAudio();
     prewarmMicQuietly();
+    startAmbience(resolveAmbienceKind(template.id));
     exchangesRef.current = [{ speaker: "character", text: firstQuestion }];
     spokenLinesRef.current = [firstQuestion];
     setTurnKey((k) => k + 1);
@@ -489,6 +496,7 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
       if (nextStanding <= 0) {
         setLastOutcome("lost");
         stopWarmStream();
+        stopAmbience();
         setPhase("lost");
         return;
       }
@@ -661,6 +669,7 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
 
           if (remainingAfterThis.length === 0 || nextLanded.length >= words.length) {
             stopWarmStream();
+            stopAmbience();
             setPhase("done");
             return;
           }
@@ -732,6 +741,7 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
       setIsPlayingLine(false);
     }
     unlockAudio();
+    duckAmbience();
 
     if (typeof window === "undefined") return;
     if (!window.isSecureContext) {
@@ -760,6 +770,7 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
       try {
         stream = await ensureWarmStream();
       } catch (err) {
+        restoreAmbience();
         if (mountedRef.current) {
           setError(describeMicError(err));
           setPhase("playing");
@@ -797,6 +808,7 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
 
     recorder.onerror = () => {
       clearTimers();
+      restoreAmbience();
       mediaRecorderRef.current = null;
       if (mountedRef.current) {
         setError("Recording stopped unexpectedly. Please try again.");
@@ -806,6 +818,7 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
 
     recorder.onstop = () => {
       clearTimers();
+      restoreAmbience();
       const wasTimeout = timedOutRef.current;
       timedOutRef.current = false;
       const recordedMime = recorder.mimeType || chosenMime || "audio/webm";
@@ -823,6 +836,7 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
       recorder.start();
     } catch {
       clearTimers();
+      restoreAmbience();
       mediaRecorderRef.current = null;
       setError("Could not start recording. Please try again.");
       setPhase("playing");
