@@ -8,9 +8,12 @@ import {
   stripMimeParams,
 } from "@/lib/audio";
 import {
+  isNoAnswerTranscript,
   loadProgress,
+  loadShowGuidePreference,
   pickSixWords,
   recordWordAttempt,
+  saveShowGuidePreference,
   type WordEntry,
 } from "@/lib/words";
 
@@ -49,6 +52,7 @@ const SILENT_AUDIO_DATA_URI =
 
 interface DrillProps {
   apiKeyConfigured: boolean;
+  onComplete?: (words: WordEntry[]) => void;
 }
 
 function describeMicError(err: unknown): string {
@@ -79,17 +83,20 @@ function verdictLabel(verdict: Verdict): string {
   return "Wrong";
 }
 
-export function Drill({ apiKeyConfigured }: DrillProps) {
+export function Drill({ apiKeyConfigured, onComplete }: DrillProps) {
+  const [runWords, setRunWords] = useState<WordEntry[]>([]);
   const [queue, setQueue] = useState<WordEntry[]>([]);
   const [outcomes, setOutcomes] = useState<Record<string, WordOutcome>>({});
-  const [clearedIds, setClearedIds] = useState<string[]>([]);
+  const [finishedIds, setFinishedIds] = useState<string[]>([]);
   const [phase, setPhase] = useState<DrillPhase>("ask");
   const [elapsed, setElapsed] = useState(0);
   const [grade, setGrade] = useState<GradeFeedback | null>(null);
+  const [retryNote, setRetryNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [keyMissing, setKeyMissing] = useState(!apiKeyConfigured);
   const [speakingTag, setSpeakingTag] = useState<string | null>(null);
   const [turnKey, setTurnKey] = useState(0);
+  const [showGuide, setShowGuide] = useState(true);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -106,22 +113,35 @@ export function Drill({ apiKeyConfigured }: DrillProps) {
   const activeFeedbackUrlRef = useRef<string | null>(null);
 
   const currentWord = queue[0] ?? null;
+  const isReviewTurn =
+    currentWord !== null && finishedIds.includes(currentWord.id);
 
   const initRun = useCallback(() => {
     const progress = loadProgress();
     const chosen = pickSixWords(progress);
+    setRunWords(chosen);
     setQueue(chosen);
     setOutcomes({});
-    setClearedIds([]);
+    setFinishedIds([]);
     setGrade(null);
+    setRetryNote(null);
     setError(null);
     setPhase("ask");
     setTurnKey((k) => k + 1);
   }, []);
 
   useEffect(() => {
+    setShowGuide(loadShowGuidePreference());
     initRun();
   }, [initRun]);
+
+  const toggleGuide = () => {
+    setShowGuide((prev) => {
+      const next = !prev;
+      saveShowGuidePreference(next);
+      return next;
+    });
+  };
 
   const clearTimers = useCallback(() => {
     if (timerRef.current !== null) {
@@ -328,7 +348,7 @@ export function Drill({ apiKeyConfigured }: DrillProps) {
 
       if (blob.size < MIN_AUDIO_BYTES) {
         if (mountedRef.current) {
-          setError("Recording was too short. Hold the button, say what it means, then release.");
+          setRetryNote("Didn't catch anything — no penalty. Try again when you're ready.");
           setPhase("ask");
         }
         return;
@@ -365,6 +385,18 @@ export function Drill({ apiKeyConfigured }: DrillProps) {
             ? sttPayload.transcript.trim()
             : "";
 
+        // Empty recording, silence, fillers, or "I don't know" never count as a miss.
+        if (isNoAnswerTranscript(transcript)) {
+          setError(null);
+          setRetryNote(
+            transcript
+              ? "No rush — try again whenever you're ready. No penalty."
+              : "Didn't catch an answer — try again whenever you're ready. No penalty."
+          );
+          setPhase("ask");
+          return;
+        }
+
         // 2. Grade definition (sarvam-105b, strict JSON)
         const gradeRes = await fetch("/api/drill/grade", {
           method: "POST",
@@ -388,6 +420,18 @@ export function Drill({ apiKeyConfigured }: DrillProps) {
               ? gradePayload.message
               : `Grading failed (HTTP ${gradeRes.status}).`;
           setError(msg);
+          setPhase("ask");
+          return;
+        }
+
+        // Model signalled no real attempt: keep player on the same word with no verdict or penalty.
+        if (gradePayload?.retry === true || gradePayload?.verdict === "retry") {
+          const msg =
+            typeof gradePayload?.feedback === "string" && gradePayload.feedback.trim()
+              ? gradePayload.feedback.trim()
+              : "Didn't catch an answer — try again whenever you're ready.";
+          setError(null);
+          setRetryNote(msg);
           setPhase("ask");
           return;
         }
@@ -426,6 +470,7 @@ export function Drill({ apiKeyConfigured }: DrillProps) {
           };
         });
 
+        setRetryNote(null);
         setGrade({
           verdict,
           feedback,
@@ -470,6 +515,7 @@ export function Drill({ apiKeyConfigured }: DrillProps) {
   const startRecording = useCallback(async () => {
     if (!currentWord) return;
     setError(null);
+    setRetryNote(null);
     stopAudio();
     unlockAudio();
 
@@ -515,13 +561,12 @@ export function Drill({ apiKeyConfigured }: DrillProps) {
       return;
     }
 
-    // If the user lifted their finger while the first OS permission dialog was open, reset cleanly.
     if (
       !pointerDownRef.current &&
       Date.now() - pressStartedAtRef.current > HOLD_THRESHOLD_MS
     ) {
       for (const track of stream.getTracks()) track.stop();
-      setError("Microphone ready. Hold the button again and say the meaning.");
+      setRetryNote("Microphone ready. Hold the button again and say the meaning.");
       setPhase("ask");
       return;
     }
@@ -619,7 +664,6 @@ export function Drill({ apiKeyConfigured }: DrillProps) {
     if (event.pointerType === "mouse" && event.button !== 0) return;
 
     if (phase === "recording") {
-      // Tap-to-stop fallback if the user tapped quickly instead of holding.
       stopRecording();
       return;
     }
@@ -640,14 +684,12 @@ export function Drill({ apiKeyConfigured }: DrillProps) {
 
     if (phase !== "recording") return;
     const heldMs = Date.now() - recordStartedAtRef.current;
-    // True hold-to-talk stops immediately on release; very brief taps stay recording until tapped again.
     if (heldMs >= HOLD_THRESHOLD_MS) {
       stopRecording();
     }
   };
 
   const handleMicClick = (event: React.MouseEvent<HTMLButtonElement>) => {
-    // Handle keyboard activation (detail === 0), since pointer handlers cover touch/mouse.
     if (event.detail !== 0) return;
     if (keyMissing || phase === "requesting" || phase === "checking") return;
     if (phase === "recording") {
@@ -668,14 +710,15 @@ export function Drill({ apiKeyConfigured }: DrillProps) {
 
     const rest = queue.slice(1);
     const nextQueue = grade.requeued ? [...rest, currentWord] : rest;
-    const nextCleared =
-      !grade.requeued && !clearedIds.includes(currentWord.id)
-        ? [...clearedIds, currentWord.id]
-        : clearedIds;
+    // Counter advances on EVERY word finished (right or wrong); denominator stays 6.
+    const nextFinished = finishedIds.includes(currentWord.id)
+      ? finishedIds
+      : [...finishedIds, currentWord.id];
 
     setQueue(nextQueue);
-    setClearedIds(nextCleared);
+    setFinishedIds(nextFinished);
     setGrade(null);
+    setRetryNote(null);
     setError(null);
     setTurnKey((k) => k + 1);
 
@@ -686,11 +729,11 @@ export function Drill({ apiKeyConfigured }: DrillProps) {
     }
   };
 
-  const progressFraction = Math.min(1, clearedIds.length / 6);
+  const progressFraction = Math.min(1, finishedIds.length / 6);
   const topLabel =
     phase === "done"
-      ? "Done"
-      : `${Math.min(clearedIds.length + 1, 6)} of 6`;
+      ? "6 of 6"
+      : `${Math.min(finishedIds.length + 1, 6)} of 6`;
 
   const statusText = keyMissing
     ? ""
@@ -703,10 +746,14 @@ export function Drill({ apiKeyConfigured }: DrillProps) {
           : phase === "feedback"
             ? ""
             : phase === "done"
-              ? "Scene opens in Step 3."
-              : "Hold to speak, release to check.";
+              ? ""
+              : retryNote
+                ? "Hold to try again, release to check."
+                : "Hold to speak, release to check.";
 
-  const orderedOutcomes = Object.values(outcomes);
+  const orderedOutcomes = runWords
+    .map((w) => outcomes[w.id])
+    .filter((o): o is WordOutcome => Boolean(o));
 
   return (
     <>
@@ -742,7 +789,7 @@ export function Drill({ apiKeyConfigured }: DrillProps) {
             <div className="transcript-block fade-in">
               <p className="transcript-text">Six words practiced.</p>
               <p className="prompt-hint">
-                Progress is saved on this device. Ready for the scene next.
+                Now use them out loud in a spoken scene.
               </p>
               <ul className="summary-list">
                 {orderedOutcomes.map((item) => (
@@ -762,22 +809,43 @@ export function Drill({ apiKeyConfigured }: DrillProps) {
               <div className="word-header">
                 <div className="word-row">
                   <h2 className="word-text">{currentWord.word}</h2>
-                  <span className="word-devanagari" lang="hi">
-                    {currentWord.devanagari}
-                  </span>
+                  {showGuide ? (
+                    <span className="word-devanagari" lang="hi">
+                      {currentWord.devanagari}
+                    </span>
+                  ) : null}
                 </div>
-                <button
-                  type="button"
-                  className="quiet-button"
-                  onClick={() => void handleListenWord()}
-                  disabled={phase === "recording" || phase === "checking"}
-                >
-                  {speakingTag === "word" ? "Playing…" : "Listen"}
-                </button>
+                <div className="word-actions">
+                  <button
+                    type="button"
+                    className="quiet-button"
+                    onClick={() => void handleListenWord()}
+                    disabled={phase === "recording" || phase === "checking"}
+                  >
+                    {speakingTag === "word" ? "Playing…" : "Listen"}
+                  </button>
+                  <button
+                    type="button"
+                    className="quiet-button"
+                    aria-pressed={showGuide}
+                    onClick={toggleGuide}
+                  >
+                    Pronunciation guide: {showGuide ? "On" : "Off"}
+                  </button>
+                </div>
               </div>
 
               {phase !== "feedback" ? (
-                <p className="prompt-hint">What does it mean?</p>
+                <>
+                  <p className="prompt-hint">
+                    {isReviewTurn ? "Let's try this one again — what does it mean?" : "What does it mean?"}
+                  </p>
+                  {retryNote ? (
+                    <p className="key-notice fade-in" role="status">
+                      {retryNote}
+                    </p>
+                  ) : null}
+                </>
               ) : grade ? (
                 <div className="feedback-block fade-in">
                   <div className="verdict-row">
@@ -839,9 +907,15 @@ export function Drill({ apiKeyConfigured }: DrillProps) {
             <button
               type="button"
               className="mic-button"
-              onClick={initRun}
+              onClick={() => {
+                if (onComplete) {
+                  onComplete(runWords);
+                } else {
+                  initRun();
+                }
+              }}
             >
-              Start another drill
+              {onComplete ? "Enter the scene" : "Start another drill"}
             </button>
           ) : (
             <button
@@ -866,7 +940,9 @@ export function Drill({ apiKeyConfigured }: DrillProps) {
                     ? "Release to send"
                     : phase === "checking"
                       ? "Checking…"
-                      : "Hold to speak"}
+                      : retryNote
+                        ? "Try again"
+                        : "Hold to speak"}
             </button>
           )}
           <p className="status-line">{statusText}</p>

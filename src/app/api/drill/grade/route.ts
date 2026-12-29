@@ -5,14 +5,16 @@ import {
   SARVAM_BASE_URL,
   SARVAM_MODELS,
 } from "@/lib/sarvam";
+import { isNoAnswerTranscript } from "@/lib/words";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type Verdict = "correct" | "close" | "wrong";
+type Verdict = "correct" | "close" | "wrong" | "retry";
 
 export interface GradeResult {
-  verdict: Verdict;
+  retry: boolean;
+  verdict: Verdict | null;
   feedback: string;
   pronunciation_ok: boolean;
 }
@@ -20,10 +22,11 @@ export interface GradeResult {
 const SYSTEM_PROMPT = [
   "You are grading a player's spoken definition of a vocabulary word in a quick voice game.",
   "Return ONLY a single raw JSON object with these exact three keys:",
-  '- "verdict": one of "correct", "close", or "wrong"',
+  '- "verdict": one of "correct", "close", "wrong", or "retry"',
   '- "feedback": one short, warm, spoken sentence addressed to the player using "you" (under 18 words, no quotes or markdown)',
   '- "pronunciation_ok": boolean indicating whether the player pronounced the target word acceptably',
-  "Be generous: if the player is even partially right or captures the gist, return \"correct\" or default to \"close\". Only return \"wrong\" when the answer is clearly unrelated, completely opposite, or nonsensical.",
+  'Use "retry" if the player gave no real attempt at a meaning (silence, hesitation, filler, "I don\'t know", "not sure", or asking to repeat).',
+  'Be generous: if the player is even partially right or captures the gist, return "correct" or default to "close". Only return "wrong" when the player clearly attempted a definition that is unrelated, opposite, or nonsensical.',
   "For pronunciation_ok: if the player did not attempt to say the target word in their answer, set pronunciation_ok to true. Only set it to false if the transcript shows a garbled or clearly mispronounced attempt at the target word itself.",
   "Output raw JSON only. No markdown fences, no extra text.",
 ].join("\n");
@@ -54,6 +57,19 @@ function parseGradeJson(raw: string): GradeResult | null {
 
   const rawVerdict =
     typeof obj.verdict === "string" ? obj.verdict.trim().toLowerCase() : "";
+
+  if (rawVerdict === "retry") {
+    return {
+      retry: true,
+      verdict: null,
+      feedback:
+        typeof obj.feedback === "string" && obj.feedback.trim()
+          ? obj.feedback.trim()
+          : "No answer caught — take another shot whenever you're ready.",
+      pronunciation_ok: true,
+    };
+  }
+
   const verdict: Verdict =
     rawVerdict === "correct" || rawVerdict === "close" || rawVerdict === "wrong"
       ? rawVerdict
@@ -69,7 +85,7 @@ function parseGradeJson(raw: string): GradeResult | null {
   const pronunciation_ok =
     typeof obj.pronunciation_ok === "boolean" ? obj.pronunciation_ok : true;
 
-  return { verdict, feedback, pronunciation_ok };
+  return { retry: false, verdict, feedback, pronunciation_ok };
 }
 
 export async function POST(request: Request) {
@@ -109,10 +125,14 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!transcript) {
+  // Silence, empty recordings, fillers, and "I don't know" never count as a miss.
+  if (isNoAnswerTranscript(transcript)) {
     return NextResponse.json<GradeResult>({
-      verdict: "wrong",
-      feedback: "I didn't catch an answer—we'll bring this word back in a moment.",
+      retry: true,
+      verdict: null,
+      feedback: transcript
+        ? "No rush — take another shot whenever you're ready."
+        : "Didn't catch anything — try again whenever you're ready.",
       pronunciation_ok: true,
     });
   }

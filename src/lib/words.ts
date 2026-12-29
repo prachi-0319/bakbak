@@ -21,6 +21,71 @@ export type WordBucket = "solid" | "shaky" | "never";
 export const WORDS: ReadonlyArray<WordEntry> = rawWords as WordEntry[];
 
 const STORAGE_KEY = "bakbak_progress_v1";
+const GUIDE_KEY = "bakbak_show_guide_v1";
+
+const FILLER_ONLY_REGEX = /^(?:um+|uh+|uhm+|hm+|er+|ah+|eh+|oh+|mm+|hmm+|shh+|well|like|so|okay|ok)+$/i;
+
+const NO_ANSWER_PHRASES = new Set([
+  "i dont know",
+  "i do not know",
+  "dont know",
+  "idk",
+  "dunno",
+  "no idea",
+  "i have no idea",
+  "not sure",
+  "im not sure",
+  "i am not sure",
+  "pass",
+  "skip",
+  "next",
+  "wait",
+  "hold on",
+  "one second",
+  "one moment",
+  "sorry",
+  "nothing",
+  "blank",
+  "i blanked",
+  "forgot",
+  "i forgot",
+  "cant remember",
+  "i cant remember",
+  "cannot remember",
+  "i cannot remember",
+  "pata nahi",
+  "nahi pata",
+  "mujhe nahi pata",
+  "repeat",
+  "say again",
+  "say that again",
+  "what",
+  "huh",
+  "hello",
+  "test",
+  "testing",
+]);
+
+export function normalizeSpeechText(input: string): string {
+  return input
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function isNoAnswerTranscript(transcript: string): boolean {
+  const normalized = normalizeSpeechText(transcript);
+  if (!normalized) return true;
+  if (NO_ANSWER_PHRASES.has(normalized)) return true;
+
+  const tokens = normalized.split(" ").filter(Boolean);
+  if (tokens.length === 0) return true;
+  if (tokens.every((token) => FILLER_ONLY_REGEX.test(token))) return true;
+
+  return false;
+}
 
 export function classifyWord(progress?: WordProgress): WordBucket {
   if (!progress || progress.attempts === 0) return "never";
@@ -68,6 +133,26 @@ export function recordWordAttempt(
   };
   saveProgress(next);
   return next;
+}
+
+export function loadShowGuidePreference(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    const raw = window.localStorage.getItem(GUIDE_KEY);
+    if (raw === "false") return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+export function saveShowGuidePreference(show: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(GUIDE_KEY, show ? "true" : "false");
+  } catch {
+    // Ignore storage quota errors cleanly.
+  }
 }
 
 function shuffle<T>(items: T[]): T[] {
