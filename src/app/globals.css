@@ -425,6 +425,122 @@ body {
   color: var(--ink-muted);
 }
 
+.scene-hud {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+}
+
+.standing-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.mood-text {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.mood-text[data-low="true"] {
+  color: var(--recording);
+}
+
+.standing-meter {
+  flex: 1;
+  max-width: 150px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.standing-track {
+  flex: 1;
+  height: 4px;
+  background-color: var(--rule);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.standing-fill {
+  height: 100%;
+  background-color: var(--ink);
+  transition: width 320ms ease-out, background-color 220ms ease;
+}
+
+.standing-fill[data-low="true"] {
+  background-color: var(--recording);
+}
+
+.standing-value {
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 2ch;
+  text-align: right;
+}
+
+.word-scoreboard {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.word-chip {
+  font-family: var(--font-sans-stack);
+  font-size: 0.76rem;
+  font-weight: 500;
+  line-height: 1;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  background-color: transparent;
+  color: var(--ink-muted);
+  transition: background-color 220ms ease, color 220ms ease, border-color 220ms ease;
+}
+
+.word-chip[data-state="active"] {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.word-chip[data-state="used"] {
+  background-color: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg-scene);
+}
+
+.word-chip[data-state="missed"] {
+  border-color: var(--rule);
+  color: var(--ink-muted);
+  text-decoration: line-through;
+}
+
+.timer-track {
+  width: 100%;
+  height: 3px;
+  background-color: var(--rule);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.timer-fill {
+  height: 100%;
+  background-color: var(--recording);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .standing-fill,
+  .word-chip {
+    transition: none;
+  }
+}
+
 .cover-line {
   margin: 0;
   font-family: var(--font-serif-stack);

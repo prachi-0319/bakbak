@@ -14,6 +14,7 @@ import {
   type SceneTemplate,
   type SceneWordResult,
 } from "@/lib/scenes";
+import { playLandedSound, playMissSound, unlockSfx } from "@/lib/sfx";
 import {
   isNoAnswerTranscript,
   loadShowGuidePreference,
@@ -28,11 +29,18 @@ type ScenePhase =
   | "recording"
   | "checking"
   | "playing"
-  | "done";
+  | "done"
+  | "lost";
 
 const MAX_RECORDING_SECONDS = 28;
+const MAX_RECORDING_MS = MAX_RECORDING_SECONDS * 1000;
 const MIN_AUDIO_BYTES = 500;
 const HOLD_THRESHOLD_MS = 350;
+
+const INITIAL_STANDING = 50;
+const STANDING_GAIN_HIT = 15;
+const STANDING_LOSS_MISS_1 = 15;
+const STANDING_LOSS_MISS_2 = 20;
 
 const SILENT_AUDIO_DATA_URI =
   "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
@@ -62,6 +70,35 @@ function describeMicError(err: unknown): string {
   return "Could not access the microphone. Check browser permissions and try again.";
 }
 
+function isStreamLive(stream: MediaStream | null): stream is MediaStream {
+  if (!stream) return false;
+  const tracks = stream.getAudioTracks();
+  return tracks.length > 0 && tracks.some((t) => t.readyState === "live");
+}
+
+function computeMood(
+  character: string,
+  standing: number,
+  lastOutcome: "neutral" | "hit" | "miss" | "lost"
+): string {
+  if (lastOutcome === "lost" || standing <= 0) {
+    return `${character} ended the conversation`;
+  }
+  if (lastOutcome === "hit") {
+    return standing >= 75
+      ? `${character} is impressed`
+      : `${character} is warming up`;
+  }
+  if (lastOutcome === "miss") {
+    return standing <= 25
+      ? `${character} is losing patience`
+      : `${character} is skeptical`;
+  }
+  if (standing <= 25) return `${character} is losing patience`;
+  if (standing >= 75) return `${character} is impressed`;
+  return `${character} is listening`;
+}
+
 export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
   const [template, setTemplate] = useState<SceneTemplate | null>(null);
   const [scene, setScene] = useState<GeneratedScene | null>(null);
@@ -70,10 +107,14 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
   const [audioReadyCount, setAudioReadyCount] = useState(0);
   const [turnIndex, setTurnIndex] = useState(0);
   const [missesOnTurn, setMissesOnTurn] = useState(0);
+  const [standing, setStanding] = useState(INITIAL_STANDING);
+  const [lastOutcome, setLastOutcome] = useState<
+    "neutral" | "hit" | "miss" | "lost"
+  >("neutral");
   const [turnNote, setTurnNote] = useState<string | null>(null);
   const [lastCoverLine, setLastCoverLine] = useState<string | null>(null);
   const [lastTranscript, setLastTranscript] = useState<string | null>(null);
-  const [elapsed, setElapsed] = useState(0);
+  const [remainingMs, setRemainingMs] = useState(MAX_RECORDING_MS);
   const [error, setError] = useState<string | null>(null);
   const [keyMissing, setKeyMissing] = useState(!apiKeyConfigured);
   const [isPlayingLine, setIsPlayingLine] = useState(false);
@@ -86,9 +127,11 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
   const audioUnlockedRef = useRef(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const streamPromiseRef = useRef<Promise<MediaStream | null> | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<number | null>(null);
   const autoStopRef = useRef<number | null>(null);
+  const timedOutRef = useRef(false);
   const mountedRef = useRef(true);
   const pointerDownRef = useRef(false);
   const pressStartedAtRef = useRef(0);
@@ -128,13 +171,14 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
     }
   }, []);
 
-  const stopStream = useCallback(() => {
+  const stopWarmStream = useCallback(() => {
     if (streamRef.current) {
       for (const track of streamRef.current.getTracks()) {
         track.stop();
       }
       streamRef.current = null;
     }
+    streamPromiseRef.current = null;
   }, []);
 
   const revokeAudioMap = useCallback(() => {
@@ -143,6 +187,60 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
     }
     audioMapRef.current.clear();
   }, []);
+
+  // Keep the microphone stream warm for the whole scene so holding starts recording instantly.
+  const ensureWarmStream = useCallback(async (): Promise<MediaStream> => {
+    if (isStreamLive(streamRef.current)) {
+      return streamRef.current;
+    }
+    if (streamPromiseRef.current) {
+      const pending = await streamPromiseRef.current;
+      if (isStreamLive(pending)) return pending;
+    }
+
+    const request = navigator.mediaDevices
+      .getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      })
+      .then((stream) => {
+        if (!mountedRef.current) {
+          for (const track of stream.getTracks()) track.stop();
+          return null;
+        }
+        streamRef.current = stream;
+        return stream;
+      })
+      .catch(() => null)
+      .finally(() => {
+        streamPromiseRef.current = null;
+      });
+
+    streamPromiseRef.current = request;
+    const acquired = await request;
+    if (!isStreamLive(acquired)) {
+      throw new DOMException("Microphone unavailable", "NotAllowedError");
+    }
+    return acquired;
+  }, []);
+
+  const prewarmMicQuietly = useCallback(() => {
+    if (
+      typeof window === "undefined" ||
+      !window.isSecureContext ||
+      !navigator.mediaDevices?.getUserMedia ||
+      isStreamLive(streamRef.current) ||
+      streamPromiseRef.current
+    ) {
+      return;
+    }
+    void ensureWarmStream().catch(() => {
+      // Quiet prewarm: if blocked before gesture, we'll request cleanly on hold.
+    });
+  }, [ensureWarmStream]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -157,11 +255,11 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
           // Ignore teardown errors on unmount.
         }
       }
-      stopStream();
+      stopWarmStream();
       if (audioRef.current) audioRef.current.pause();
       revokeAudioMap();
     };
-  }, [clearTimers, revokeAudioMap, stopStream]);
+  }, [clearTimers, revokeAudioMap, stopWarmStream]);
 
   const ensureAudioElement = useCallback((): HTMLAudioElement => {
     if (!audioRef.current) {
@@ -179,6 +277,7 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
   }, []);
 
   const unlockAudio = useCallback(() => {
+    unlockSfx();
     if (audioUnlockedRef.current || typeof window === "undefined") return;
     const el = ensureAudioElement();
     el.src = SILENT_AUDIO_DATA_URI;
@@ -250,7 +349,8 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
           const blob = await response.blob();
           return URL.createObjectURL(blob);
         } catch (err) {
-          lastErr = err instanceof Error ? err : new Error("Voice generation failed.");
+          lastErr =
+            err instanceof Error ? err : new Error("Voice generation failed.");
           if (lastErr.message === "key_not_set") throw lastErr;
         }
       }
@@ -266,15 +366,21 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
       return;
     }
 
+    // Warm the microphone right as the scene loads.
+    prewarmMicQuietly();
+
     revokeAudioMap();
     setPhase("loading");
     setError(null);
     setAudioReadyCount(0);
     setTurnIndex(0);
     setMissesOnTurn(0);
+    setStanding(INITIAL_STANDING);
+    setLastOutcome("neutral");
     setTurnNote(null);
     setLastCoverLine(null);
     setLastTranscript(null);
+    setRemainingMs(MAX_RECORDING_MS);
     setResults({});
 
     const chosenTemplate = pickNextTemplate();
@@ -374,7 +480,13 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
         setPhase("error");
       }
     }
-  }, [apiKeyConfigured, fetchLineAudioWithRetry, revokeAudioMap, words]);
+  }, [
+    apiKeyConfigured,
+    fetchLineAudioWithRetry,
+    prewarmMicQuietly,
+    revokeAudioMap,
+    words,
+  ]);
 
   useEffect(() => {
     if (initStartedRef.current) return;
@@ -382,11 +494,106 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
     void prepareScene();
   }, [prepareScene]);
 
+  const applyMiss = useCallback(
+    (reason: string, transcript: string | null, pronunciationOk: boolean) => {
+      if (!scene) return;
+      const currentTurn = scene.turns[turnIndex];
+      if (!currentTurn) return;
+
+      playMissSound();
+
+      const isSecondMiss = missesOnTurn + 1 >= 2;
+      const delta = isSecondMiss ? STANDING_LOSS_MISS_2 : STANDING_LOSS_MISS_1;
+      const nextStanding = Math.max(0, standing - delta);
+      const elapsedMs = Math.max(0, Date.now() - turnOpenedAtRef.current);
+
+      setStanding(nextStanding);
+      setLastTranscript(transcript);
+      setError(null);
+
+      // Real loss if standing reaches 0 before turn 8.
+      if (nextStanding <= 0) {
+        const targetKey = currentTurn.targetWord.toLowerCase();
+        setResults((prev) => {
+          const existing = prev[targetKey];
+          return {
+            ...prev,
+            [targetKey]: {
+              word: currentTurn.targetWord,
+              used: existing ? existing.used : false,
+              missed: true,
+              mispronounced: existing
+                ? existing.mispronounced || !pronunciationOk
+                : !pronunciationOk,
+              stalledMs: (existing?.stalledMs ?? 0) + elapsedMs,
+            },
+          };
+        });
+        setLastOutcome("lost");
+        setLastCoverLine(null);
+        setTurnNote(null);
+        stopWarmStream();
+        setPhase("lost");
+        return;
+      }
+
+      setLastOutcome("miss");
+
+      // Two misses on a turn: character covers and moves on.
+      if (isSecondMiss) {
+        const targetKey = currentTurn.targetWord.toLowerCase();
+        setResults((prev) => {
+          const existing = prev[targetKey];
+          return {
+            ...prev,
+            [targetKey]: {
+              word: currentTurn.targetWord,
+              used: existing ? existing.used : false,
+              missed: existing ? existing.missed : true,
+              mispronounced: existing
+                ? existing.mispronounced || !pronunciationOk
+                : !pronunciationOk,
+              stalledMs: (existing?.stalledMs ?? 0) + elapsedMs,
+            },
+          };
+        });
+
+        const nextIdx = turnIndex + 1;
+        if (nextIdx >= scene.turns.length) {
+          setLastCoverLine(currentTurn.coverLine);
+          setTurnNote(null);
+          stopWarmStream();
+          setPhase("done");
+          return;
+        }
+
+        setLastCoverLine(currentTurn.coverLine);
+        setTurnNote(null);
+        setMissesOnTurn(0);
+        setTurnIndex(nextIdx);
+        setTurnKey((k) => k + 1);
+        turnOpenedAtRef.current = Date.now();
+        setPhase("playing");
+        void playTurnAudio(scene.turns[nextIdx].turn);
+        return;
+      }
+
+      // First miss: stay on the same turn.
+      setMissesOnTurn((m) => m + 1);
+      setTurnNote(reason);
+      setPhase("playing");
+    },
+    [missesOnTurn, playTurnAudio, scene, standing, stopWarmStream, turnIndex]
+  );
+
   const handleBeginScene = () => {
     if (!scene) return;
     unlockAudio();
+    prewarmMicQuietly();
     setTurnIndex(0);
     setMissesOnTurn(0);
+    setStanding(INITIAL_STANDING);
+    setLastOutcome("neutral");
     setTurnNote(null);
     setLastCoverLine(null);
     setTurnKey((k) => k + 1);
@@ -396,10 +603,22 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
   };
 
   const evaluateTurn = useCallback(
-    async (blob: Blob, rawMime: string) => {
+    async (blob: Blob, rawMime: string, wasTimeout: boolean) => {
       if (!scene) return;
       const currentTurn = scene.turns[turnIndex];
       if (!currentTurn) return;
+
+      // Running out the 28-second clock always counts as a real miss.
+      if (wasTimeout) {
+        if (mountedRef.current) {
+          applyMiss(
+            `Time ran out — try using "${currentTurn.targetWord}" before the bar empties.`,
+            null,
+            true
+          );
+        }
+        return;
+      }
 
       const cleanMime = stripMimeParams(rawMime || blob.type) || "audio/webm";
       const ext = extensionForMime(cleanMime);
@@ -498,23 +717,19 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
           typeof evalPayload?.pronunciation_ok === "boolean"
             ? evalPayload.pronunciation_ok
             : true;
-        const covered = evalPayload?.covered === true;
         const note =
           typeof evalPayload?.note === "string" ? evalPayload.note.trim() : "";
-        const nextTurnNumber =
-          typeof evalPayload?.next_turn === "number"
-            ? evalPayload.next_turn
-            : usedCorrectly || covered
-              ? currentTurn.turn + 1
-              : currentTurn.turn;
 
-        setLastTranscript(transcript || null);
-        setError(null);
+        if (usedCorrectly) {
+          playLandedSound();
+          const nextStanding = Math.min(100, standing + STANDING_GAIN_HIT);
+          const elapsedMs = Math.max(0, Date.now() - turnOpenedAtRef.current);
 
-        const elapsedMs = Math.max(0, Date.now() - turnOpenedAtRef.current);
+          setStanding(nextStanding);
+          setLastOutcome("hit");
+          setLastTranscript(transcript || null);
+          setError(null);
 
-        // Advance to next turn (used correctly OR two-miss cover).
-        if (nextTurnNumber > currentTurn.turn) {
           const targetKey = currentTurn.targetWord.toLowerCase();
           setResults((prev) => {
             const existing = prev[targetKey];
@@ -522,10 +737,8 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
               ...prev,
               [targetKey]: {
                 word: currentTurn.targetWord,
-                used: existing ? existing.used || usedCorrectly : usedCorrectly,
-                missed: existing
-                  ? existing.missed && !usedCorrectly
-                  : !usedCorrectly,
+                used: true,
+                missed: false,
                 mispronounced: existing
                   ? existing.mispronounced || !pronunciationOk
                   : !pronunciationOk,
@@ -534,15 +747,16 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
             };
           });
 
-          const nextIdx = nextTurnNumber - 1;
+          const nextIdx = turnIndex + 1;
           if (nextIdx >= scene.turns.length) {
-            setLastCoverLine(covered ? currentTurn.coverLine : null);
-            setTurnNote(note || null);
+            setLastCoverLine(null);
+            setTurnNote(null);
+            stopWarmStream();
             setPhase("done");
             return;
           }
 
-          setLastCoverLine(covered ? currentTurn.coverLine : null);
+          setLastCoverLine(null);
           setTurnNote(null);
           setMissesOnTurn(0);
           setTurnIndex(nextIdx);
@@ -553,12 +767,12 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
           return;
         }
 
-        // First miss: stay on the same turn with a gentle nudge.
-        setMissesOnTurn((m) => m + 1);
-        setTurnNote(
-          note || `Try working "${currentTurn.targetWord}" into your reply once more.`
+        // Missed turn: lower standing, play dull note, enforce two-miss & zero-standing loss.
+        applyMiss(
+          note || `Try working "${currentTurn.targetWord}" into your reply once more.`,
+          transcript || null,
+          pronunciationOk
         );
-        setPhase("playing");
       } catch {
         if (mountedRef.current) {
           setError("Network error while checking your reply. Please try again.");
@@ -566,23 +780,32 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
         }
       }
     },
-    [missesOnTurn, playTurnAudio, scene, turnIndex]
+    [
+      applyMiss,
+      missesOnTurn,
+      playTurnAudio,
+      scene,
+      standing,
+      stopWarmStream,
+      turnIndex,
+    ]
   );
 
-  const stopRecording = useCallback(() => {
+  const stopRecording = useCallback((wasTimeout = false) => {
     clearTimers();
+    timedOutRef.current = wasTimeout;
     const recorder = mediaRecorderRef.current;
     if (recorder && recorder.state !== "inactive") {
       setPhase("checking");
       recorder.stop();
     } else {
-      stopStream();
       setPhase("playing");
     }
-  }, [clearTimers, stopStream]);
+  }, [clearTimers]);
 
   const startRecording = useCallback(async () => {
     setError(null);
+    timedOutRef.current = false;
     if (audioRef.current) {
       audioRef.current.pause();
       setIsPlayingLine(false);
@@ -594,7 +817,10 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
       setError("Microphone access requires HTTPS (or localhost).");
       return;
     }
-    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
+    if (
+      !navigator.mediaDevices ||
+      typeof navigator.mediaDevices.getUserMedia !== "function"
+    ) {
       setError("This browser does not support microphone recording.");
       return;
     }
@@ -605,31 +831,25 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
       return;
     }
 
-    setPhase("requesting");
-
     let stream: MediaStream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      });
-    } catch (err) {
-      if (mountedRef.current) {
-        setError(describeMicError(err));
-        setPhase("playing");
+    if (isStreamLive(streamRef.current)) {
+      // Warm stream path: zero permission wait, recording starts immediately.
+      stream = streamRef.current;
+    } else {
+      setPhase("requesting");
+      try {
+        stream = await ensureWarmStream();
+      } catch (err) {
+        if (mountedRef.current) {
+          setError(describeMicError(err));
+          setPhase("playing");
+        }
+        return;
       }
-      return;
     }
 
-    if (!mountedRef.current) {
-      for (const track of stream.getTracks()) track.stop();
-      return;
-    }
+    if (!mountedRef.current) return;
 
-    streamRef.current = stream;
     chunksRef.current = [];
 
     let recorder: MediaRecorder;
@@ -641,7 +861,6 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
       try {
         recorder = new MediaRecorder(stream);
       } catch {
-        stopStream();
         setError("Could not initialize audio recorder on this device.");
         setPhase("playing");
         return;
@@ -658,7 +877,6 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
 
     recorder.onerror = () => {
       clearTimers();
-      stopStream();
       mediaRecorderRef.current = null;
       if (mountedRef.current) {
         setError("Recording stopped unexpectedly. Please try again.");
@@ -668,15 +886,17 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
 
     recorder.onstop = () => {
       clearTimers();
+      const wasTimeout = timedOutRef.current;
+      timedOutRef.current = false;
       const recordedMime = recorder.mimeType || chosenMime || "audio/webm";
       const blob = new Blob(chunksRef.current, { type: recordedMime });
       chunksRef.current = [];
       mediaRecorderRef.current = null;
-      stopStream();
 
+      // Keep streamRef warm during the scene; only stop tracks on end/unmount.
       if (mountedRef.current) {
         setPhase("checking");
-        void evaluateTurn(blob, recordedMime);
+        void evaluateTurn(blob, recordedMime, wasTimeout);
       }
     };
 
@@ -685,33 +905,33 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
       recorder.start();
     } catch {
       clearTimers();
-      stopStream();
       mediaRecorderRef.current = null;
       setError("Could not start recording. Please try again.");
       setPhase("playing");
       return;
     }
 
-    recordStartedAtRef.current = Date.now();
-    setElapsed(0);
+    const startedAt = Date.now();
+    recordStartedAtRef.current = startedAt;
+    setRemainingMs(MAX_RECORDING_MS);
     setPhase("recording");
 
-    const startedAt = Date.now();
     timerRef.current = window.setInterval(() => {
-      setElapsed(Math.floor((Date.now() - startedAt) / 1000));
-    }, 250);
+      const left = Math.max(0, MAX_RECORDING_MS - (Date.now() - startedAt));
+      setRemainingMs(left);
+    }, 80);
 
     autoStopRef.current = window.setTimeout(() => {
-      stopRecording();
-    }, MAX_RECORDING_SECONDS * 1000);
-  }, [clearTimers, evaluateTurn, stopRecording, stopStream, unlockAudio]);
+      stopRecording(true);
+    }, MAX_RECORDING_MS);
+  }, [clearTimers, ensureWarmStream, evaluateTurn, stopRecording, unlockAudio]);
 
   const handleMicPointerDown = (event: React.PointerEvent<HTMLButtonElement>) => {
     if (keyMissing || phase === "requesting" || phase === "checking") return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
 
     if (phase === "recording") {
-      stopRecording();
+      stopRecording(false);
       return;
     }
 
@@ -732,7 +952,7 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
     if (phase !== "recording") return;
     const heldMs = Date.now() - recordStartedAtRef.current;
     if (heldMs >= HOLD_THRESHOLD_MS) {
-      stopRecording();
+      stopRecording(false);
     }
   };
 
@@ -740,12 +960,13 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
     if (event.detail !== 0) return;
     if (keyMissing || phase === "requesting" || phase === "checking") return;
     if (phase === "recording") {
-      stopRecording();
+      stopRecording(false);
     } else {
       void startRecording();
     }
   };
 
+  const activeTemplate = scene?.template ?? template;
   const currentTurn = scene?.turns[turnIndex] ?? null;
   const currentWordEntry = currentTurn
     ? wordMapRef.current.get(currentTurn.targetWord.toLowerCase()) ?? null
@@ -762,15 +983,33 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
 
   const topLabel =
     phase === "loading" || phase === "ready" || phase === "error"
-      ? template?.title ?? "Scene"
+      ? activeTemplate?.title ?? "Scene"
       : phase === "done"
-        ? `${scene?.template.title ?? "Scene"} · 8 of 8`
-        : `${scene?.template.title ?? "Scene"} · ${turnIndex + 1} of 8`;
+        ? `${activeTemplate?.title ?? "Scene"} · 8 of 8`
+        : phase === "lost"
+          ? `${activeTemplate?.title ?? "Scene"} · ${turnIndex + 1} of 8`
+          : `${activeTemplate?.title ?? "Scene"} · ${turnIndex + 1} of 8`;
 
   const usedCount = words.filter(
     (w) => results[w.word.toLowerCase()]?.used
   ).length;
-  const gotIt = usedCount >= 4;
+  const remainingSecs = Math.ceil(remainingMs / 1000);
+  const timerPercent = Math.max(
+    0,
+    Math.min(100, (remainingMs / MAX_RECORDING_MS) * 100)
+  );
+  const isLowStanding = standing <= 25;
+  const moodLine = activeTemplate
+    ? computeMood(activeTemplate.character, standing, lastOutcome)
+    : "Listening";
+
+  const showHud =
+    phase === "playing" ||
+    phase === "requesting" ||
+    phase === "recording" ||
+    phase === "checking" ||
+    phase === "done" ||
+    phase === "lost";
 
   const statusText =
     phase === "loading"
@@ -778,13 +1017,13 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
       : phase === "ready"
         ? "All 8 voice lines are ready."
         : phase === "requesting"
-          ? "Waiting for microphone permission."
+          ? "Opening microphone…"
           : phase === "recording"
-            ? `Listening · ${formatSeconds(elapsed)} / 0:${MAX_RECORDING_SECONDS}`
+            ? `${formatSeconds(remainingSecs)} left`
             : phase === "checking"
               ? "Listening back…"
-              : phase === "done"
-                ? "Detailed results and Your Words come in Steps 4 & 5."
+              : phase === "done" || phase === "lost"
+                ? `${usedCount} of ${words.length} words used.`
                 : "Hold to answer out loud, release to send.";
 
   return (
@@ -797,10 +1036,63 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
       </div>
 
       <main className="shell">
-        <header className="topbar">
-          <h1 className="brand">BAKBAK</h1>
-          <span className="step-label">{topLabel}</span>
-        </header>
+        <div>
+          <header className="topbar">
+            <h1 className="brand">BAKBAK</h1>
+            <span className="step-label">{topLabel}</span>
+          </header>
+
+          {showHud && activeTemplate ? (
+            <div className="scene-hud">
+              <div className="standing-row">
+                <p className="mood-text" data-low={isLowStanding}>
+                  {moodLine}
+                </p>
+                <div
+                  className="standing-meter"
+                  aria-label={`Standing ${standing} out of 100`}
+                >
+                  <div className="standing-track">
+                    <div
+                      className="standing-fill"
+                      data-low={isLowStanding}
+                      style={{ width: `${standing}%` }}
+                    />
+                  </div>
+                  <span className="standing-value">{standing}</span>
+                </div>
+              </div>
+
+              <div className="word-scoreboard" aria-label="Target words">
+                {words.map((w) => {
+                  const key = w.word.toLowerCase();
+                  const rec = results[key];
+                  const isActive =
+                    !rec?.used &&
+                    phase !== "done" &&
+                    phase !== "lost" &&
+                    currentTurn?.targetWord.toLowerCase() === key;
+                  const state = rec?.used
+                    ? "used"
+                    : isActive
+                      ? "active"
+                      : rec?.missed
+                        ? "missed"
+                        : "pending";
+                  return (
+                    <span
+                      key={w.id}
+                      className="word-chip"
+                      data-state={state}
+                    >
+                      {w.word}
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+        </div>
 
         <section className="stage" aria-live="polite">
           {keyMissing ? (
@@ -819,7 +1111,9 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
           {phase === "loading" ? (
             <div className="transcript-block fade-in">
               <p className="character-label">
-                {template ? `${template.character} · ${template.role}` : "Preparing"}
+                {template
+                  ? `${template.character} · ${template.role}`
+                  : "Preparing"}
               </p>
               <p className="transcript-text">
                 {template ? template.setting : "Opening the room…"}
@@ -833,7 +1127,19 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
               </p>
               <p className="transcript-text">{scene.opening}</p>
               <p className="prompt-hint">
-                Eight spoken turns. Use your six words out loud to win the scene.
+                Eight spoken turns. Keep standing above zero and fill the words
+                above.
+              </p>
+            </div>
+          ) : phase === "lost" && scene ? (
+            <div className="transcript-block fade-in">
+              <p className="character-label">
+                {scene.template.character} · {scene.template.role}
+              </p>
+              <p className="transcript-text">Thanks for your time.</p>
+              <p className="prompt-hint">
+                Standing dropped to zero before turn 8. {usedCount} of{" "}
+                {words.length} words used.
               </p>
             </div>
           ) : phase === "done" && scene ? (
@@ -843,10 +1149,10 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
                 <p className="cover-line">{lastCoverLine}</p>
               ) : null}
               <p className="transcript-text">
-                {gotIt ? "You held the room." : "Not quite this time."}
+                {usedCount >= 4 ? "You held the room." : "You made it through."}
               </p>
               <p className="prompt-hint">
-                {usedCount} of {words.length} words used in the scene.
+                {usedCount} of {words.length} words used · Standing {standing}.
               </p>
             </div>
           ) : currentTurn && scene ? (
@@ -870,14 +1176,14 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
                 >
                   {isPlayingLine ? "Playing…" : "Replay line"}
                 </button>
-                <span className="target-cue">
-                  Use: <strong>{currentTurn.targetWord}</strong>
-                  {showGuide && currentWordEntry?.devanagari ? (
+                {showGuide && currentWordEntry?.devanagari ? (
+                  <span className="target-cue">
+                    <strong>{currentTurn.targetWord}</strong>
                     <span className="target-devanagari" lang="hi">
                       {currentWordEntry.devanagari}
                     </span>
-                  ) : null}
-                </span>
+                  </span>
+                ) : null}
               </div>
 
               {turnNote ? (
@@ -897,6 +1203,15 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
         </section>
 
         <div className="controls">
+          {phase === "recording" ? (
+            <div className="timer-track" aria-hidden="true">
+              <div
+                className="timer-fill"
+                style={{ width: `${timerPercent}%` }}
+              />
+            </div>
+          ) : null}
+
           {phase === "error" ? (
             <button
               type="button"
@@ -917,7 +1232,7 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
             >
               Begin scene
             </button>
-          ) : phase === "done" ? (
+          ) : phase === "done" || phase === "lost" ? (
             <button type="button" className="mic-button" onClick={onRestart}>
               Start a new run
             </button>
@@ -935,7 +1250,7 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
               onClick={handleMicClick}
             >
               {phase === "requesting"
-                ? "Allow mic"
+                ? "Opening mic"
                 : phase === "recording"
                   ? "Release to send"
                   : phase === "checking"
