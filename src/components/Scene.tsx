@@ -59,6 +59,8 @@ const INITIAL_STANDING = 50;
 const STANDING_GAIN_LANDED = 15;
 const STANDING_LOSS_FIRST = 15;
 const STANDING_LOSS_SECOND = 20;
+const STANDING_LOSS_STUCK = 10;
+const FREE_RETRIES_PER_WORD = 2;
 
 const SILENT_AUDIO_DATA_URI =
   "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
@@ -129,6 +131,8 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
   );
   const [stalledTurns, setStalledTurns] = useState(0);
   const [noWordMisses, setNoWordMisses] = useState(0);
+  const [wordRetries, setWordRetries] = useState(0);
+  const [skippedWords, setSkippedWords] = useState<string[]>([]);
   const [standing, setStanding] = useState(INITIAL_STANDING);
   const [lastOutcome, setLastOutcome] = useState<
     "neutral" | "hit" | "miss" | "lost"
@@ -374,8 +378,10 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
     setError(null);
     setReaction(null);
     setLandedWords([]);
+    setSkippedWords([]);
     setStalledTurns(0);
     setNoWordMisses(0);
+    setWordRetries(0);
     setStanding(INITIAL_STANDING);
     setLastOutcome("neutral");
     setLastVerdict(null);
@@ -581,13 +587,14 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
 
         setLastTranscript(transcript || null);
 
-        // Compute the next target word from the unlanded pool in case this turn lands.
+        // Compute the next target word from the unlanded, non-skipped pool.
         const remainingAfterThis = words
           .map((w) => w.word)
           .filter(
             (w) =>
               w.toLowerCase() !== currentTarget.toLowerCase() &&
-              !landedWords.some((lw) => lw.toLowerCase() === w.toLowerCase())
+              !landedWords.some((lw) => lw.toLowerCase() === w.toLowerCase()) &&
+              !skippedWords.some((sw) => sw.toLowerCase() === w.toLowerCase())
           );
         const nextTargetIfLanded = remainingAfterThis[0] ?? "";
 
@@ -668,6 +675,7 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
           setLandedWords(nextLanded);
           setStanding((s) => Math.min(100, s + STANDING_GAIN_LANDED));
           setNoWordMisses(0);
+          setWordRetries(0);
           setStalledTurns(0);
           setLastOutcome("hit");
           setLastVerdict("landed");
@@ -694,12 +702,52 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
           return;
         }
 
-        // "not_an_answer" or "wrong_use": no advance, retry SAME word, standing unchanged.
+        // "not_an_answer" or "wrong_use": two free retries on the word, then -10 standing and move on.
         playMissSound();
         setStalledTurns((s) => s + 1);
-        setLastOutcome("miss");
         setLastVerdict(verdict);
         setReaction(nextReaction);
+
+        if (wordRetries < FREE_RETRIES_PER_WORD) {
+          setWordRetries((r) => r + 1);
+          setLastOutcome("miss");
+          setCurrentQuestion(nextQ);
+          setTurnKey((k) => k + 1);
+          setPhase("playing");
+          void speakLine(`${nextReaction} ${nextQ}`.trim(), template.speaker);
+          return;
+        }
+
+        // Third failed attempt on this word: -10 standing, do NOT fill the chip, move to the next word.
+        const nextStanding = Math.max(0, standing - STANDING_LOSS_STUCK);
+        setStanding(nextStanding);
+        setWordRetries(0);
+        setNoWordMisses(0);
+
+        if (nextStanding <= 0) {
+          setLastOutcome("lost");
+          stopWarmStream();
+          stopAmbience();
+          setPhase("lost");
+          return;
+        }
+
+        const nextSkipped = skippedWords.some(
+          (sw) => sw.toLowerCase() === currentTarget.toLowerCase()
+        )
+          ? skippedWords
+          : [...skippedWords, currentTarget];
+        setSkippedWords(nextSkipped);
+        setLastOutcome("miss");
+
+        if (!nextTargetIfLanded) {
+          stopWarmStream();
+          stopAmbience();
+          setPhase("done");
+          return;
+        }
+
+        setCurrentTarget(nextTargetIfLanded);
         setCurrentQuestion(nextQ);
         setTurnKey((k) => k + 1);
         setPhase("playing");
@@ -716,10 +764,13 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
       currentQuestion,
       currentTarget,
       landedWords,
+      skippedWords,
       speakLine,
       stalledTurns,
+      standing,
       stopWarmStream,
       template,
+      wordRetries,
       words,
     ]
   );
@@ -990,8 +1041,12 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
                   const isLanded = landedWords.some(
                     (lw) => lw.toLowerCase() === w.word.toLowerCase()
                   );
+                  const isSkipped = skippedWords.some(
+                    (sw) => sw.toLowerCase() === w.word.toLowerCase()
+                  );
                   const isActive =
                     !isLanded &&
+                    !isSkipped &&
                     phase !== "done" &&
                     phase !== "lost" &&
                     currentTarget.toLowerCase() === w.word.toLowerCase();
@@ -999,7 +1054,9 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
                     ? "used"
                     : isActive
                       ? "active"
-                      : "pending";
+                      : isSkipped
+                        ? "missed"
+                        : "pending";
                   return (
                     <span
                       key={w.id}
@@ -1067,9 +1124,11 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
             <div className="transcript-block fade-in">
               <p className="character-label">{template.title}</p>
               {reaction ? <p className="cover-line">{reaction}</p> : null}
-              <p className="transcript-text">You held the room.</p>
+              <p className="transcript-text">
+                {landedCount === words.length ? "You held the room." : "Scene complete."}
+              </p>
               <p className="prompt-hint">
-                All {words.length} words landed · Standing {standing}.
+                {landedCount} of {words.length} words landed · Standing {standing}.
               </p>
             </div>
           ) : template ? (
