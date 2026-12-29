@@ -7,6 +7,7 @@ import {
   selectRecordingFormat,
   stripMimeParams,
 } from "@/lib/audio";
+import { fetchWithTimeout } from "@/lib/http";
 import {
   isNoAnswerTranscript,
   loadProgress,
@@ -243,11 +244,15 @@ export function Drill({ apiKeyConfigured, onComplete }: DrillProps) {
         return ttsCacheRef.current.get(cacheKey) ?? null;
       }
 
-      const response = await fetch("/api/tts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, language_code: "en-IN" }),
-      });
+      const response = await fetchWithTimeout(
+        "/api/tts",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text, language_code: "en-IN" }),
+        },
+        15000
+      );
 
       if (!response.ok) {
         const payload = (await response.json().catch(() => null)) as
@@ -359,10 +364,11 @@ export function Drill({ apiKeyConfigured, onComplete }: DrillProps) {
         const formData = new FormData();
         formData.append("file", new File([blob], filename, { type: cleanMime }));
 
-        const sttRes = await fetch("/api/stt", {
-          method: "POST",
-          body: formData,
-        });
+        const sttRes = await fetchWithTimeout(
+          "/api/stt",
+          { method: "POST", body: formData },
+          20000
+        );
         const sttPayload = (await sttRes.json().catch(() => null)) as
           | Record<string, unknown>
           | null;
@@ -398,15 +404,19 @@ export function Drill({ apiKeyConfigured, onComplete }: DrillProps) {
         }
 
         // 2. Grade definition (sarvam-105b, strict JSON)
-        const gradeRes = await fetch("/api/drill/grade", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            word: word.word,
-            definition: word.definition,
-            transcript,
-          }),
-        });
+        const gradeRes = await fetchWithTimeout(
+          "/api/drill/grade",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              word: word.word,
+              definition: word.definition,
+              transcript,
+            }),
+          },
+          18000
+        );
         const gradePayload = (await gradeRes.json().catch(() => null)) as
           | Record<string, unknown>
           | null;
@@ -490,9 +500,13 @@ export function Drill({ apiKeyConfigured, onComplete }: DrillProps) {
         } catch {
           // Non-fatal: the feedback text is already visible on screen.
         }
-      } catch {
+      } catch (err) {
         if (mountedRef.current) {
-          setError("Network error while checking your answer. Please try again.");
+          const msg =
+            err instanceof Error && err.name === "RequestTimeoutError"
+              ? err.message
+              : "Network error while checking your answer. Please try again.";
+          setError(msg);
           setPhase("ask");
         }
       }
@@ -700,6 +714,7 @@ export function Drill({ apiKeyConfigured, onComplete }: DrillProps) {
   };
 
   const handleNext = () => {
+    if (phase !== "feedback") return;
     stopAudio();
     if (activeFeedbackUrlRef.current) {
       URL.revokeObjectURL(activeFeedbackUrlRef.current);

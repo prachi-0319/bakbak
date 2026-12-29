@@ -4,6 +4,7 @@ export const SARVAM_MODELS = {
   stt: "saaras:v4",
   tts: "bulbul:v4-flash",
   chat: "sarvam-105b",
+  sceneChat: "sarvam-105b-conversations",
 } as const;
 
 export function getSarvamApiKey(): string | null {

@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
-import {
-  findLeakedTargetWords,
-  GEMINI_MODEL,
-  generateGeminiJson,
-} from "@/lib/gemini";
+import { findLeakedTargetWords, GEMINI_MODEL } from "@/lib/gemini";
+import { SARVAM_MODELS } from "@/lib/sarvam";
+import { generateSceneJsonWithFallback } from "@/lib/sceneLlm";
 import { getSceneTemplateById, SCENE_TEMPLATES } from "@/lib/scenes";
 
 export const runtime = "nodejs";
@@ -76,6 +74,8 @@ export async function POST(request: Request) {
 
   let opening = "";
   let firstQuestion = "";
+  let usedModel: string = SARVAM_MODELS.sceneChat;
+  let fallbackUsed = false;
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const extra =
@@ -83,28 +83,32 @@ export async function POST(request: Request) {
         ? ""
         : `\n\nWARNING: Your previous draft used a forbidden word. Rewrite BOTH fields without ANY of: ${wordList.join(", ")}.`;
 
-    const res = await generateGeminiJson<StartModelOutput>({
+    const res = await generateSceneJsonWithFallback<StartModelOutput>({
       systemPrompt: START_SYSTEM_PROMPT,
       userPrompt: baseUserPrompt + extra,
-      temperature: attempt === 0 ? 0.65 : 0.3,
-      maxOutputTokens: 256,
+      temperature: attempt === 0 ? 0.45 : 0.25,
+      maxTokens: 256,
+      preferFallback: attempt === 1,
     });
 
     if (!res.ok) {
-      if (attempt === 0 && res.message === "GEMINI_API_KEY is not set on the server.") {
+      if (attempt === 0 && res.keyMissing) {
         return NextResponse.json(
-          { error: "gemini_key_not_set", message: res.message },
+          { error: "scene_keys_not_set", message: res.message },
           { status: 503 }
         );
       }
       continue;
     }
 
+    usedModel = res.model;
+    fallbackUsed = res.fallbackUsed;
+
     const candOpening =
-      typeof res.data.opening === "string" ? res.data.opening.trim() : "";
+      typeof res.data.opening === "string" ? res.data.opening.trim().slice(0, 220) : "";
     const candQuestion =
       typeof res.data.firstQuestion === "string"
-        ? res.data.firstQuestion.trim()
+        ? res.data.firstQuestion.trim().slice(0, 240)
         : "";
 
     if (!candOpening || !candQuestion) continue;
@@ -124,6 +128,8 @@ export async function POST(request: Request) {
   if (!opening || !firstQuestion) {
     opening = template.setting;
     firstQuestion = `We are short on time here. What is your honest take on what is happening right in front of us?`;
+    fallbackUsed = true;
+    usedModel = `fallback(${usedModel || GEMINI_MODEL})`;
   }
 
   return NextResponse.json({
@@ -131,6 +137,7 @@ export async function POST(request: Request) {
     opening,
     firstQuestion,
     targetWord: firstTarget.word,
-    model: GEMINI_MODEL,
+    model: usedModel,
+    fallbackUsed,
   });
 }

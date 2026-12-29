@@ -138,6 +138,8 @@ export async function POST(request: Request) {
   }
 
   let sarvamResponse: Response;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 15000);
   try {
     sarvamResponse = await fetch(`${SARVAM_BASE_URL}/v2/chat/completions`, {
       method: "POST",
@@ -145,6 +147,7 @@ export async function POST(request: Request) {
         "api-subscription-key": apiKey,
         "Content-Type": "application/json",
       },
+      signal: controller.signal,
       body: JSON.stringify({
         model: SARVAM_MODELS.chat,
         temperature: 0.2,
@@ -159,11 +162,19 @@ export async function POST(request: Request) {
         ],
       }),
     });
-  } catch {
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === "AbortError";
     return NextResponse.json(
-      { error: "network_error", message: "Could not reach api.sarvam.ai." },
-      { status: 502 }
+      {
+        error: isAbort ? "timeout" : "network_error",
+        message: isAbort
+          ? "Grading timed out. Please try again."
+          : "Could not reach api.sarvam.ai.",
+      },
+      { status: isAbort ? 504 : 502 }
     );
+  } finally {
+    clearTimeout(timeoutId);
   }
 
   const parsed = (await sarvamResponse.json().catch(() => null)) as

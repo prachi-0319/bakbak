@@ -60,7 +60,42 @@ export async function POST(request: Request) {
     );
   }
 
+  const pace =
+    typeof record.pace === "number" &&
+    Number.isFinite(record.pace) &&
+    record.pace >= 0.5 &&
+    record.pace <= 2.0
+      ? record.pace
+      : undefined;
+  const pitch =
+    typeof record.pitch === "number" &&
+    Number.isFinite(record.pitch) &&
+    record.pitch >= -0.5 &&
+    record.pitch <= 0.5
+      ? record.pitch
+      : undefined;
+  const loudness =
+    typeof record.loudness === "number" &&
+    Number.isFinite(record.loudness) &&
+    record.loudness >= 0.1 &&
+    record.loudness <= 2.0
+      ? record.loudness
+      : undefined;
+
+  const ttsBody: Record<string, unknown> = {
+    text,
+    language_code: languageCode,
+    model: SARVAM_MODELS.tts,
+    speaker,
+    output_audio_codec: "mp3",
+  };
+  if (pace !== undefined) ttsBody.pace = pace;
+  if (pitch !== undefined) ttsBody.pitch = pitch;
+  if (loudness !== undefined) ttsBody.loudness = loudness;
+
   let sarvamResponse: Response;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 15000);
   try {
     sarvamResponse = await fetch(`${SARVAM_BASE_URL}/text-to-speech`, {
       method: "POST",
@@ -68,19 +103,22 @@ export async function POST(request: Request) {
         "api-subscription-key": apiKey,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        text,
-        language_code: languageCode,
-        model: SARVAM_MODELS.tts,
-        speaker,
-        output_audio_codec: "mp3",
-      }),
+      signal: controller.signal,
+      body: JSON.stringify(ttsBody),
     });
-  } catch {
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === "AbortError";
     return NextResponse.json(
-      { error: "network_error", message: "Could not reach api.sarvam.ai." },
-      { status: 502 }
+      {
+        error: isAbort ? "timeout" : "network_error",
+        message: isAbort
+          ? "Speech synthesis timed out."
+          : "Could not reach api.sarvam.ai.",
+      },
+      { status: isAbort ? 504 : 502 }
     );
+  } finally {
+    clearTimeout(timeoutId);
   }
 
   const parsed = (await sarvamResponse.json().catch(() => null)) as

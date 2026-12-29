@@ -103,30 +103,38 @@ export async function POST(request: Request) {
   sarvamForm.append("mode", "transcribe");
 
   const requestedLang = incomingForm.get("language_code");
-  sarvamForm.append(
-    "language_code",
-    typeof requestedLang === "string" && requestedLang.trim()
+  const safeLang =
+    typeof requestedLang === "string" &&
+    /^(unknown|[a-z]{2,3}-IN)$/i.test(requestedLang.trim())
       ? requestedLang.trim()
-      : "unknown"
-  );
+      : "unknown";
+  sarvamForm.append("language_code", safeLang);
 
   let sarvamResponse: Response;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 20000);
   try {
     sarvamResponse = await fetch(`${SARVAM_BASE_URL}/speech-to-text`, {
       method: "POST",
       headers: {
         "api-subscription-key": apiKey,
       },
+      signal: controller.signal,
       body: sarvamForm,
     });
-  } catch {
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === "AbortError";
     return NextResponse.json(
       {
-        error: "network_error",
-        message: "Could not reach api.sarvam.ai.",
+        error: isAbort ? "timeout" : "network_error",
+        message: isAbort
+          ? "Transcription timed out. Please try again."
+          : "Could not reach api.sarvam.ai.",
       },
-      { status: 502 }
+      { status: isAbort ? 504 : 502 }
     );
+  } finally {
+    clearTimeout(timeoutId);
   }
 
   const rawText = await sarvamResponse.text();

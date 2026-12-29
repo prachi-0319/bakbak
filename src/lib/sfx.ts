@@ -1,4 +1,11 @@
-export type AmbienceKind = "market" | "cafe" | "workshop";
+export type AmbienceKind =
+  | "market"
+  | "cafe"
+  | "workshop"
+  | "interview"
+  | "clinic"
+  | "phone"
+  | "stairwell";
 
 // -28 dB under dialogue (~0.0398 linear gain); ducks to -80 dB (0.0001) while mic is held.
 export const AMBIENCE_NORMAL_GAIN = Math.pow(10, -28 / 20);
@@ -38,9 +45,10 @@ function getAudioContext(): AudioContext | null {
 
 export function resolveAmbienceKind(templateId: string): AmbienceKind {
   if (templateId === "market") return "market";
-  if (templateId === "landlord" || templateId === "phone-call") {
-    return "workshop";
-  }
+  if (templateId === "job-interview") return "interview";
+  if (templateId === "doctor") return "clinic";
+  if (templateId === "phone-call") return "phone";
+  if (templateId === "landlord") return "stairwell";
   return "cafe";
 }
 
@@ -269,6 +277,101 @@ export function startAmbience(kind: AmbienceKind): void {
         f1.stop(now + 0.16);
         f2.stop(now + 0.16);
       });
+    } else if (kind === "phone") {
+      // Subtle band-limited phone-line noise floor (no harsh metallic ticks).
+      const line = ctx.createBufferSource();
+      line.buffer = createNoiseBuffer(ctx, 4, false);
+      line.loop = true;
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(1100, ctx.currentTime);
+      bp.Q.setValueAtTime(1.1, ctx.currentTime);
+
+      const trim = ctx.createGain();
+      trim.gain.setValueAtTime(0.22, ctx.currentTime);
+
+      line.connect(bp);
+      bp.connect(trim);
+      trim.connect(masterGain);
+      line.start();
+      instance.sources.push(line);
+    } else if (kind === "interview") {
+      // Quiet conference-room air conditioning bed (no cup clinks).
+      const hvac = ctx.createBufferSource();
+      hvac.buffer = createNoiseBuffer(ctx, 4, true);
+      hvac.loop = true;
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.setValueAtTime(190, ctx.currentTime);
+      lp.Q.setValueAtTime(0.6, ctx.currentTime);
+
+      const trim = ctx.createGain();
+      trim.gain.setValueAtTime(0.55, ctx.currentTime);
+
+      hvac.connect(lp);
+      lp.connect(trim);
+      trim.connect(masterGain);
+      hvac.start();
+      instance.sources.push(hvac);
+    } else if (kind === "clinic") {
+      // Hushed room air + sparse quiet wall-clock tick.
+      const air = ctx.createBufferSource();
+      air.buffer = createNoiseBuffer(ctx, 4, true);
+      air.loop = true;
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.setValueAtTime(160, ctx.currentTime);
+
+      const trim = ctx.createGain();
+      trim.gain.setValueAtTime(0.4, ctx.currentTime);
+
+      air.connect(lp);
+      lp.connect(trim);
+      trim.connect(masterGain);
+      air.start();
+      instance.sources.push(air);
+
+      const tickBuf = createNoiseBuffer(ctx, 0.025, false);
+      scheduleLoopEvent(instance, 1000, 1050, () => {
+        if (instance.ducked || instance.stopped) return;
+        const now = ctx.currentTime;
+        const tick = ctx.createBufferSource();
+        tick.buffer = tickBuf;
+        const bp = ctx.createBiquadFilter();
+        bp.type = "bandpass";
+        bp.frequency.setValueAtTime(1500, now);
+        bp.Q.setValueAtTime(4, now);
+        const env = ctx.createGain();
+        env.gain.setValueAtTime(0.0001, now);
+        env.gain.exponentialRampToValueAtTime(0.09, now + 0.002);
+        env.gain.exponentialRampToValueAtTime(0.0001, now + 0.02);
+
+        tick.connect(bp);
+        bp.connect(env);
+        env.connect(masterGain);
+        tick.start(now);
+        tick.stop(now + 0.025);
+      });
+    } else if (kind === "stairwell") {
+      // Low building hum.
+      const hum = ctx.createOscillator();
+      const lp = ctx.createBiquadFilter();
+      const trim = ctx.createGain();
+
+      hum.type = "sine";
+      hum.frequency.setValueAtTime(64, ctx.currentTime);
+      lp.type = "lowpass";
+      lp.frequency.setValueAtTime(140, ctx.currentTime);
+      trim.gain.setValueAtTime(0.32, ctx.currentTime);
+
+      hum.connect(lp);
+      lp.connect(trim);
+      trim.connect(masterGain);
+      hum.start();
+      instance.sources.push(hum);
     } else {
       // Workshop: low hum + sparse metallic ticks.
       const hum1 = ctx.createOscillator();

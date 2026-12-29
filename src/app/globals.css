@@ -541,11 +541,28 @@ body {
 }
 
 .standing-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
   font-size: 0.76rem;
   color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
   min-width: 2ch;
   text-align: right;
+}
+
+.delta-tag {
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: var(--accent);
+}
+
+.delta-tag[data-negative="true"] {
+  color: var(--recording);
+}
+
+.retry-hint {
+  color: var(--recording);
 }
 
 .word-scoreboard {

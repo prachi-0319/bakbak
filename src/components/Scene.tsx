@@ -7,6 +7,7 @@ import {
   selectRecordingFormat,
   stripMimeParams,
 } from "@/lib/audio";
+import { fetchWithTimeout } from "@/lib/http";
 import {
   markTemplateUsed,
   pickNextTemplate,
@@ -134,6 +135,7 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
   const [wordRetries, setWordRetries] = useState(0);
   const [skippedWords, setSkippedWords] = useState<string[]>([]);
   const [standing, setStanding] = useState(INITIAL_STANDING);
+  const [lastDelta, setLastDelta] = useState<number | null>(null);
   const [lastOutcome, setLastOutcome] = useState<
     "neutral" | "hit" | "miss" | "lost"
   >("neutral");
@@ -150,6 +152,11 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
   const exchangesRef = useRef<Exchange[]>([]);
   const spokenLinesRef = useRef<string[]>([]);
   const currentAudioUrlRef = useRef<string | null>(null);
+  const audioUrlQuestionRef = useRef<string>("");
+  const ttsAbortRef = useRef<AbortController | null>(null);
+  const ttsSeqRef = useRef(0);
+  const isSubmittingRef = useRef(false);
+  const shortTapCountRef = useRef(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioUnlockedRef = useRef(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -216,6 +223,19 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
       URL.revokeObjectURL(currentAudioUrlRef.current);
       currentAudioUrlRef.current = null;
     }
+    audioUrlQuestionRef.current = "";
+  }, []);
+
+  const cancelInFlightTts = useCallback(() => {
+    ttsSeqRef.current += 1;
+    if (ttsAbortRef.current) {
+      ttsAbortRef.current.abort();
+      ttsAbortRef.current = null;
+    }
+    if (audioRef.current) {
+      audioRef.current.pause();
+    }
+    setIsPlayingLine(false);
   }, []);
 
   const ensureWarmStream = useCallback(async (): Promise<MediaStream> => {
@@ -284,10 +304,10 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
       }
       stopWarmStream();
       stopAmbience();
-      if (audioRef.current) audioRef.current.pause();
+      cancelInFlightTts();
       revokeCurrentAudio();
     };
-  }, [clearTimers, revokeCurrentAudio, stopWarmStream]);
+  }, [cancelInFlightTts, clearTimers, revokeCurrentAudio, stopWarmStream]);
 
   const ensureAudioElement = useCallback((): HTMLAudioElement => {
     if (!audioRef.current) {
@@ -344,25 +364,55 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
   );
 
   const speakLine = useCallback(
-    async (text: string, speaker: string) => {
+    async (
+      text: string,
+      speaker: string,
+      opts?: { standingLevel?: number; forQuestion?: string }
+    ) => {
+      cancelInFlightTts();
+      const seq = ttsSeqRef.current;
+      const controller = new AbortController();
+      ttsAbortRef.current = controller;
+
+      // Subtle mood-driven prosody on bulbul:v4-flash (standing <=25 faster/tense, >=75 warmer/measured).
+      const level = opts?.standingLevel ?? INITIAL_STANDING;
+      const pace = level <= 25 ? 1.1 : level >= 75 ? 0.96 : 1.02;
+      const pitch = level <= 25 ? 0.06 : level >= 75 ? -0.02 : 0;
+
       try {
-        const res = await fetch("/api/tts", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text, speaker, language_code: "en-IN" }),
-        });
-        if (!res.ok) return;
+        const res = await fetchWithTimeout(
+          "/api/tts",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: controller.signal,
+            body: JSON.stringify({
+              text,
+              speaker,
+              language_code: "en-IN",
+              pace,
+              pitch,
+            }),
+          },
+          15000
+        );
+        if (!res.ok || seq !== ttsSeqRef.current || !mountedRef.current) return;
         const blob = await res.blob();
-        if (!mountedRef.current) return;
+        if (seq !== ttsSeqRef.current || !mountedRef.current) return;
         revokeCurrentAudio();
         const url = URL.createObjectURL(blob);
         currentAudioUrlRef.current = url;
+        audioUrlQuestionRef.current = opts?.forQuestion ?? text;
         await playUrl(url);
       } catch {
         // Text is already visible on screen; replay button stays available.
+      } finally {
+        if (ttsAbortRef.current === controller) {
+          ttsAbortRef.current = null;
+        }
       }
     },
-    [playUrl, revokeCurrentAudio]
+    [cancelInFlightTts, playUrl, revokeCurrentAudio]
   );
 
   const prepareScene = useCallback(async () => {
@@ -373,6 +423,7 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
     }
 
     prewarmMicQuietly();
+    cancelInFlightTts();
     revokeCurrentAudio();
     setPhase("loading");
     setError(null);
@@ -383,25 +434,38 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
     setNoWordMisses(0);
     setWordRetries(0);
     setStanding(INITIAL_STANDING);
+    setLastDelta(null);
     setLastOutcome("neutral");
     setLastVerdict(null);
     setLastTranscript(null);
     setRemainingMs(MAX_RECORDING_MS);
     exchangesRef.current = [];
     spokenLinesRef.current = [];
+    shortTapCountRef.current = 0;
+    isSubmittingRef.current = false;
+
+    if (words.length === 0) {
+      setError("No target words were loaded for this scene.");
+      setPhase("error");
+      return;
+    }
 
     const chosenTemplate = pickNextTemplate();
     setTemplate(chosenTemplate);
 
     try {
-      const startRes = await fetch("/api/scene/start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          templateId: chosenTemplate.id,
-          words: words.map((w) => ({ word: w.word, definition: w.definition })),
-        }),
-      });
+      const startRes = await fetchWithTimeout(
+        "/api/scene/start",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            templateId: chosenTemplate.id,
+            words: words.map((w) => ({ word: w.word, definition: w.definition })),
+          }),
+        },
+        18000
+      );
       const payload = (await startRes.json().catch(() => null)) as
         | Record<string, unknown>
         | null;
@@ -409,6 +473,13 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
       if (!mountedRef.current) return;
 
       if (!startRes.ok) {
+        if (
+          payload?.error === "scene_keys_not_set" ||
+          payload?.error === "gemini_key_not_set" ||
+          payload?.error === "key_not_set"
+        ) {
+          setKeyMissing(true);
+        }
         const msg =
           typeof payload?.message === "string"
             ? payload.message
@@ -439,19 +510,26 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
 
       // Pre-generate the opening line audio so Begin scene speaks instantaneously.
       try {
-        const ttsRes = await fetch("/api/tts", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            text: qText,
-            speaker: resolvedTemplate.speaker,
-            language_code: "en-IN",
-          }),
-        });
+        const ttsRes = await fetchWithTimeout(
+          "/api/tts",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              text: qText,
+              speaker: resolvedTemplate.speaker,
+              language_code: "en-IN",
+              pace: 1.02,
+            }),
+          },
+          15000
+        );
         if (ttsRes.ok) {
           const blob = await ttsRes.blob();
           if (mountedRef.current) {
+            revokeCurrentAudio();
             currentAudioUrlRef.current = URL.createObjectURL(blob);
+            audioUrlQuestionRef.current = qText;
           }
         }
       } catch {
@@ -468,7 +546,7 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
         setPhase("error");
       }
     }
-  }, [apiKeyConfigured, prewarmMicQuietly, revokeCurrentAudio, words]);
+  }, [apiKeyConfigured, cancelInFlightTts, prewarmMicQuietly, revokeCurrentAudio, words]);
 
   useEffect(() => {
     if (initStartedRef.current) return;
@@ -485,10 +563,13 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
     spokenLinesRef.current = [firstQuestion];
     setTurnKey((k) => k + 1);
     setPhase("playing");
-    if (currentAudioUrlRef.current) {
+    if (currentAudioUrlRef.current && audioUrlQuestionRef.current === firstQuestion) {
       void playUrl(currentAudioUrlRef.current);
     } else {
-      void speakLine(firstQuestion, template.speaker);
+      void speakLine(firstQuestion, template.speaker, {
+        standingLevel: INITIAL_STANDING,
+        forQuestion: firstQuestion,
+      });
     }
   };
 
@@ -500,16 +581,24 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
       const nextStanding = Math.max(0, standing - delta);
 
       setStanding(nextStanding);
+      setLastDelta(-delta);
       setNoWordMisses((n) => n + 1);
       setStalledTurns((s) => s + 1);
       setLastVerdict(verdict);
       setReaction(nextReaction);
+      revokeCurrentAudio();
 
       if (nextStanding <= 0) {
         setLastOutcome("lost");
         stopWarmStream();
         stopAmbience();
         setPhase("lost");
+        if (template) {
+          void speakLine("Thanks for your time.", template.speaker, {
+            standingLevel: 0,
+            forQuestion: "Thanks for your time.",
+          });
+        }
         return;
       }
 
@@ -518,51 +607,68 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
       setTurnKey((k) => k + 1);
       setPhase("playing");
       if (template) {
-        void speakLine(`${nextReaction} ${nextQ}`, template.speaker);
+        void speakLine(`${nextReaction} ${nextQ}`.trim(), template.speaker, {
+          standingLevel: nextStanding,
+          forQuestion: nextQ,
+        });
       }
     },
-    [noWordMisses, speakLine, standing, stopWarmStream, template]
+    [noWordMisses, revokeCurrentAudio, speakLine, standing, stopWarmStream, template]
   );
 
   const handleTurnSubmit = useCallback(
     async (blob: Blob, rawMime: string, wasTimeout: boolean) => {
-      if (!template) return;
-
-      if (wasTimeout) {
-        if (mountedRef.current) {
-          applyStandingLoss(
-            "gibberish",
-            "Time is up — I am waiting on a real answer.",
-            currentQuestion
-          );
-        }
-        return;
-      }
-
-      const cleanMime = stripMimeParams(rawMime || blob.type) || "audio/webm";
-      const ext = extensionForMime(cleanMime);
-      const filename = `recording.${ext}`;
-
-      if (blob.size < MIN_AUDIO_BYTES) {
-        if (mountedRef.current) {
-          applyStandingLoss(
-            "gibberish",
-            "I didn't hear anything just now.",
-            currentQuestion
-          );
-        }
-        return;
-      }
+      if (!template || isSubmittingRef.current) return;
+      isSubmittingRef.current = true;
 
       try {
+        if (wasTimeout) {
+          shortTapCountRef.current = 0;
+          if (mountedRef.current) {
+            applyStandingLoss(
+              "gibberish",
+              "Time is up — I am waiting on a real answer.",
+              currentQuestion
+            );
+          }
+          return;
+        }
+
+        const cleanMime = stripMimeParams(rawMime || blob.type) || "audio/webm";
+        const ext = extensionForMime(cleanMime);
+        const filename = `recording.${ext}`;
+
+        if (blob.size < MIN_AUDIO_BYTES) {
+          if (shortTapCountRef.current === 0) {
+            shortTapCountRef.current = 1;
+            if (mountedRef.current) {
+              setError("Hold the button a moment longer while speaking — no penalty.");
+              setPhase("playing");
+            }
+            return;
+          }
+          shortTapCountRef.current = 0;
+          if (mountedRef.current) {
+            applyStandingLoss(
+              "gibberish",
+              "I didn't hear anything just now.",
+              currentQuestion
+            );
+          }
+          return;
+        }
+
+        shortTapCountRef.current = 0;
+
         // 1. Speech to text (Sarvam saaras:v4)
         const formData = new FormData();
         formData.append("file", new File([blob], filename, { type: cleanMime }));
 
-        const sttRes = await fetch("/api/stt", {
-          method: "POST",
-          body: formData,
-        });
+        const sttRes = await fetchWithTimeout(
+          "/api/stt",
+          { method: "POST", body: formData },
+          20000
+        );
         const sttPayload = (await sttRes.json().catch(() => null)) as
           | Record<string, unknown>
           | null;
@@ -598,26 +704,30 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
           );
         const nextTargetIfLanded = remainingAfterThis[0] ?? "";
 
-        // 2. ONE Gemini call per turn: judge + react + next real question
-        const turnRes = await fetch("/api/scene/turn", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            templateId: template.id,
-            sixWords: words.map((w) => ({
-              word: w.word,
-              definition: w.definition,
-            })),
-            landedWords,
-            currentTarget,
-            nextTarget: nextTargetIfLanded,
-            lastFourExchanges: exchangesRef.current.slice(-4),
-            lastQuestion: currentQuestion,
-            lastThreeLines: spokenLinesRef.current.slice(-3),
-            transcript,
-            stalledTurns,
-          }),
-        });
+        // 2. ONE turn call (sarvam-105b-conversations primary, gemini-3.5-flash-lite fallback)
+        const turnRes = await fetchWithTimeout(
+          "/api/scene/turn",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              templateId: template.id,
+              sixWords: words.map((w) => ({
+                word: w.word,
+                definition: w.definition,
+              })),
+              landedWords,
+              currentTarget,
+              nextTarget: nextTargetIfLanded,
+              lastFourExchanges: exchangesRef.current.slice(-4),
+              lastQuestion: currentQuestion,
+              lastThreeLines: spokenLinesRef.current.slice(-3),
+              transcript,
+              stalledTurns,
+            }),
+          },
+          18000
+        );
         const turnPayload = (await turnRes.json().catch(() => null)) as
           | Record<string, unknown>
           | null;
@@ -625,6 +735,12 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
         if (!mountedRef.current) return;
 
         if (!turnRes.ok) {
+          if (
+            turnPayload?.error === "scene_keys_not_set" ||
+            turnPayload?.error === "key_not_set"
+          ) {
+            setKeyMissing(true);
+          }
           setError(
             typeof turnPayload?.message === "string"
               ? turnPayload.message
@@ -661,6 +777,7 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
         ].slice(-8);
         spokenLinesRef.current = [...spokenLinesRef.current, nextQ].slice(-6);
         setError(null);
+        revokeCurrentAudio();
 
         // ONLY "landed" advances the counter, fills the chip, drops it from the pool, and gives +15 standing.
         if (verdict === "landed") {
@@ -671,9 +788,11 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
           const nextLanded = alreadyLanded
             ? landedWords
             : [...landedWords, currentTarget];
+          const nextStanding = Math.min(100, standing + STANDING_GAIN_LANDED);
 
           setLandedWords(nextLanded);
-          setStanding((s) => Math.min(100, s + STANDING_GAIN_LANDED));
+          setStanding(nextStanding);
+          setLastDelta(STANDING_GAIN_LANDED);
           setNoWordMisses(0);
           setWordRetries(0);
           setStalledTurns(0);
@@ -685,6 +804,10 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
             stopWarmStream();
             stopAmbience();
             setPhase("done");
+            void speakLine(`${nextReaction} Well played.`.trim(), template.speaker, {
+              standingLevel: nextStanding,
+              forQuestion: "You held the room.",
+            });
             return;
           }
 
@@ -692,7 +815,10 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
           setCurrentQuestion(nextQ);
           setTurnKey((k) => k + 1);
           setPhase("playing");
-          void speakLine(`${nextReaction} ${nextQ}`.trim(), template.speaker);
+          void speakLine(`${nextReaction} ${nextQ}`.trim(), template.speaker, {
+            standingLevel: nextStanding,
+            forQuestion: nextQ,
+          });
           return;
         }
 
@@ -710,17 +836,22 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
 
         if (wordRetries < FREE_RETRIES_PER_WORD) {
           setWordRetries((r) => r + 1);
+          setLastDelta(0);
           setLastOutcome("miss");
           setCurrentQuestion(nextQ);
           setTurnKey((k) => k + 1);
           setPhase("playing");
-          void speakLine(`${nextReaction} ${nextQ}`.trim(), template.speaker);
+          void speakLine(`${nextReaction} ${nextQ}`.trim(), template.speaker, {
+            standingLevel: standing,
+            forQuestion: nextQ,
+          });
           return;
         }
 
         // Third failed attempt on this word: -10 standing, do NOT fill the chip, move to the next word.
         const nextStanding = Math.max(0, standing - STANDING_LOSS_STUCK);
         setStanding(nextStanding);
+        setLastDelta(-STANDING_LOSS_STUCK);
         setWordRetries(0);
         setNoWordMisses(0);
 
@@ -729,6 +860,10 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
           stopWarmStream();
           stopAmbience();
           setPhase("lost");
+          void speakLine("Thanks for your time.", template.speaker, {
+            standingLevel: 0,
+            forQuestion: "Thanks for your time.",
+          });
           return;
         }
 
@@ -744,6 +879,10 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
           stopWarmStream();
           stopAmbience();
           setPhase("done");
+          void speakLine(`${nextReaction} We are done here.`.trim(), template.speaker, {
+            standingLevel: nextStanding,
+            forQuestion: "Scene complete.",
+          });
           return;
         }
 
@@ -751,12 +890,21 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
         setCurrentQuestion(nextQ);
         setTurnKey((k) => k + 1);
         setPhase("playing");
-        void speakLine(`${nextReaction} ${nextQ}`.trim(), template.speaker);
-      } catch {
+        void speakLine(`${nextReaction} ${nextQ}`.trim(), template.speaker, {
+          standingLevel: nextStanding,
+          forQuestion: nextQ,
+        });
+      } catch (err) {
         if (mountedRef.current) {
-          setError("Network error while checking your reply. Please try again.");
+          const msg =
+            err instanceof Error && err.name === "RequestTimeoutError"
+              ? err.message
+              : "Network error while checking your reply. Please try again.";
+          setError(msg);
           setPhase("playing");
         }
+      } finally {
+        isSubmittingRef.current = false;
       }
     },
     [
@@ -764,6 +912,7 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
       currentQuestion,
       currentTarget,
       landedWords,
+      revokeCurrentAudio,
       skippedWords,
       speakLine,
       stalledTurns,
@@ -793,12 +942,8 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
   const startRecording = useCallback(async () => {
     setError(null);
     timedOutRef.current = false;
-    if (audioRef.current) {
-      audioRef.current.pause();
-      setIsPlayingLine(false);
-    }
+    cancelInFlightTts();
     unlockAudio();
-    duckAmbience();
 
     if (typeof window === "undefined") return;
     if (!window.isSecureContext) {
@@ -827,7 +972,6 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
       try {
         stream = await ensureWarmStream();
       } catch (err) {
-        restoreAmbience();
         if (mountedRef.current) {
           setError(describeMicError(err));
           setPhase("playing");
@@ -889,6 +1033,8 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
       }
     };
 
+    // Duck only once capability checks and recorder init succeed, immediately before capture.
+    duckAmbience();
     try {
       recorder.start();
     } catch {
@@ -913,7 +1059,7 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
     autoStopRef.current = window.setTimeout(() => {
       stopRecording(true);
     }, MAX_RECORDING_MS);
-  }, [clearTimers, ensureWarmStream, handleTurnSubmit, stopRecording, unlockAudio]);
+  }, [cancelInFlightTts, clearTimers, ensureWarmStream, handleTurnSubmit, stopRecording, unlockAudio]);
 
   const handleMicPointerDown = (event: React.PointerEvent<HTMLButtonElement>) => {
     if (keyMissing || phase === "requesting" || phase === "checking") return;
@@ -1032,7 +1178,17 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
                       style={{ width: `${standing}%` }}
                     />
                   </div>
-                  <span className="standing-value">{standing}</span>
+                  <span className="standing-value">
+                    {standing}
+                    {lastDelta !== null && lastDelta !== 0 ? (
+                      <span
+                        className="delta-tag"
+                        data-negative={lastDelta < 0}
+                      >
+                        {lastDelta > 0 ? `+${lastDelta}` : lastDelta}
+                      </span>
+                    ) : null}
+                  </span>
                 </div>
               </div>
 
@@ -1075,8 +1231,9 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
         <section className="stage" aria-live="polite">
           {keyMissing ? (
             <div className="key-notice fade-in" role="alert">
-              <strong>Key not set.</strong> Add <code>SARVAM_API_KEY</code> and{" "}
-              <code>GEMINI_API_KEY</code> to your environment and reload.
+              <strong>Key not set.</strong> Add <code>SARVAM_API_KEY</code> (and
+              optionally <code>GEMINI_API_KEY</code> as fallback) to your
+              environment and reload.
             </div>
           ) : null}
 
@@ -1148,10 +1305,16 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
                   type="button"
                   className="quiet-button"
                   onClick={() => {
-                    if (currentAudioUrlRef.current) {
+                    if (
+                      currentAudioUrlRef.current &&
+                      audioUrlQuestionRef.current === currentQuestion
+                    ) {
                       void playUrl(currentAudioUrlRef.current);
                     } else {
-                      void speakLine(currentQuestion, template.speaker);
+                      void speakLine(currentQuestion, template.speaker, {
+                        standingLevel: standing,
+                        forQuestion: currentQuestion,
+                      });
                     }
                   }}
                   disabled={phase === "recording" || phase === "checking"}
@@ -1171,6 +1334,14 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
               {lastVerdict && lastVerdict !== "landed" && lastTranscript ? (
                 <p className="note-line">
                   Heard: &ldquo;{lastTranscript}&rdquo;
+                </p>
+              ) : null}
+              {wordRetries > 0 &&
+              (lastVerdict === "not_an_answer" || lastVerdict === "wrong_use") ? (
+                <p className="note-line retry-hint">
+                  {FREE_RETRIES_PER_WORD - wordRetries > 0
+                    ? `${FREE_RETRIES_PER_WORD - wordRetries} free retry left on "${currentTarget}".`
+                    : `Next miss on "${currentTarget}" costs -${STANDING_LOSS_STUCK} standing and moves on.`}
                 </p>
               ) : null}
             </div>

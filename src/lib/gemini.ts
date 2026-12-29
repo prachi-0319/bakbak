@@ -42,6 +42,8 @@ export async function generateGeminiJson<T>({
   }
 
   let response: Response;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 12000);
   try {
     response = await fetch(
       `${GEMINI_BASE_URL}/models/${GEMINI_MODEL}:generateContent`,
@@ -51,6 +53,7 @@ export async function generateGeminiJson<T>({
           "Content-Type": "application/json",
           "x-goog-api-key": apiKey,
         },
+        signal: controller.signal,
         body: JSON.stringify({
           systemInstruction: {
             parts: [{ text: systemPrompt }],
@@ -69,12 +72,17 @@ export async function generateGeminiJson<T>({
         }),
       }
     );
-  } catch {
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === "AbortError";
     return {
       ok: false,
-      status: 502,
-      message: "Could not reach Gemini API.",
+      status: isAbort ? 504 : 502,
+      message: isAbort
+        ? "Gemini API request timed out."
+        : "Could not reach Gemini API.",
     };
+  } finally {
+    clearTimeout(timeoutId);
   }
 
   const payload = (await response.json().catch(() => null)) as

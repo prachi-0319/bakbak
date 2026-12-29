@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
-import {
-  findLeakedTargetWords,
-  GEMINI_MODEL,
-  generateGeminiJson,
-} from "@/lib/gemini";
+import { findLeakedTargetWords, GEMINI_MODEL } from "@/lib/gemini";
+import { SARVAM_MODELS } from "@/lib/sarvam";
+import { generateSceneJsonWithFallback } from "@/lib/sceneLlm";
 import { getSceneTemplateById, SCENE_TEMPLATES } from "@/lib/scenes";
 import { TURN_SYSTEM_PROMPT } from "@/lib/turnPrompt";
 
@@ -214,27 +212,33 @@ export async function POST(request: Request) {
   let reaction = "";
   let nextQuestion = "";
   let regenerated = false;
+  let usedModel: string = SARVAM_MODELS.sceneChat;
+  let fallbackUsed = false;
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const res = await generateGeminiJson<TurnModelResponse>({
+    const res = await generateSceneJsonWithFallback<TurnModelResponse>({
       systemPrompt: TURN_SYSTEM_PROMPT,
       userPrompt:
         attempt === 0
           ? baseUserPrompt
           : `${baseUserPrompt}\n\nWARNING: Your previous draft leaked a forbidden word or repeated an earlier line. Rewrite reaction and nextQuestion strictly without ANY of these words (${allWordStrings.join(", ")}) and without repeating any of the last 3 lines.`,
-      temperature: attempt === 0 ? 0.5 : 0.25,
-      maxOutputTokens: 320,
+      temperature: attempt === 0 ? 0.3 : 0.25,
+      maxTokens: 320,
+      preferFallback: attempt === 1,
     });
 
     if (!res.ok) {
-      if (attempt === 0 && res.message === "GEMINI_API_KEY is not set on the server.") {
+      if (attempt === 0 && res.keyMissing) {
         return NextResponse.json(
-          { error: "gemini_key_not_set", message: res.message },
+          { error: "scene_keys_not_set", message: res.message },
           { status: 503 }
         );
       }
       continue;
     }
+
+    usedModel = res.model;
+    fallbackUsed = res.fallbackUsed;
 
     const rawVerdict =
       typeof res.data.verdict === "string"
@@ -243,10 +247,12 @@ export async function POST(request: Request) {
     verdict = VALID_VERDICTS.has(rawVerdict) ? rawVerdict : "no_word";
 
     const candReaction =
-      typeof res.data.reaction === "string" ? res.data.reaction.trim() : "";
+      typeof res.data.reaction === "string"
+        ? res.data.reaction.trim().slice(0, 220)
+        : "";
     const candQuestion =
       typeof res.data.nextQuestion === "string"
-        ? res.data.nextQuestion.trim()
+        ? res.data.nextQuestion.trim().slice(0, 240)
         : "";
 
     const leaked = findLeakedTargetWords(
@@ -270,6 +276,10 @@ export async function POST(request: Request) {
   // Neutral word-free fallback if both attempts leak a target word, repeat, or fail.
   if (!reaction) {
     reaction = neutralFallbackReaction(verdict, template.character);
+    if (!usedModel.startsWith("fallback")) {
+      fallbackUsed = true;
+      usedModel = `fallback(${usedModel || GEMINI_MODEL})`;
+    }
   }
   if (!nextQuestion) {
     nextQuestion = neutralFallbackQuestion(
@@ -277,6 +287,10 @@ export async function POST(request: Request) {
       template.title,
       lastThreeLines
     );
+    if (!usedModel.startsWith("fallback")) {
+      fallbackUsed = true;
+      usedModel = `fallback(${usedModel || GEMINI_MODEL})`;
+    }
   }
 
   return NextResponse.json({
@@ -284,6 +298,7 @@ export async function POST(request: Request) {
     reaction,
     nextQuestion,
     regenerated,
-    model: GEMINI_MODEL,
+    model: usedModel,
+    fallbackUsed,
   });
 }

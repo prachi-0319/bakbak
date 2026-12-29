@@ -11,6 +11,7 @@ export interface WordEntry {
 export interface WordProgress {
   attempts: number;
   correctCount: number;
+  closeCount?: number;
   lastSeen: number;
 }
 
@@ -89,7 +90,8 @@ export function isNoAnswerTranscript(transcript: string): boolean {
 
 export function classifyWord(progress?: WordProgress): WordBucket {
   if (!progress || progress.attempts === 0) return "never";
-  if (progress.correctCount >= 2 && progress.correctCount / progress.attempts >= 0.7) {
+  const credit = progress.correctCount + (progress.closeCount ?? 0) * 0.5;
+  if (credit >= 2 && credit / progress.attempts >= 0.7) {
     return "solid";
   }
   return "shaky";
@@ -122,12 +124,18 @@ export function recordWordAttempt(
   verdict: "correct" | "close" | "wrong"
 ): ProgressMap {
   const current = loadProgress();
-  const prev = current[wordId] ?? { attempts: 0, correctCount: 0, lastSeen: 0 };
+  const prev = current[wordId] ?? {
+    attempts: 0,
+    correctCount: 0,
+    closeCount: 0,
+    lastSeen: 0,
+  };
   const next: ProgressMap = {
     ...current,
     [wordId]: {
       attempts: prev.attempts + 1,
       correctCount: prev.correctCount + (verdict === "correct" ? 1 : 0),
+      closeCount: (prev.closeCount ?? 0) + (verdict === "close" ? 1 : 0),
       lastSeen: Date.now(),
     },
   };
