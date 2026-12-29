@@ -8,6 +8,7 @@ import {
   stripMimeParams,
 } from "@/lib/audio";
 import { fetchWithTimeout } from "@/lib/http";
+import { getSceneBackdropPath, pickNextTemplate } from "@/lib/scenes";
 import {
   isNoAnswerTranscript,
   loadProgress,
@@ -171,6 +172,10 @@ export function Drill({
   useEffect(() => {
     setShowGuide(loadShowGuidePreference());
     initRun();
+    // Preload the next scene's backdrop photograph during the drill so nothing flashes.
+    const nextTemplate = pickNextTemplate();
+    const img = new window.Image();
+    img.src = getSceneBackdropPath(nextTemplate.id);
   }, [initRun]);
 
   const toggleGuide = () => {

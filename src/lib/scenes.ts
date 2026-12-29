@@ -44,6 +44,15 @@ export function getSceneTemplateById(id: string): SceneTemplate | null {
   return SCENE_TEMPLATES.find((t) => t.id === id) ?? null;
 }
 
+export function getSceneBackdropPath(templateId: string): string {
+  if (templateId === "market") return "/scenes/market.jpg";
+  if (templateId === "job-interview") return "/scenes/interview.jpg";
+  if (templateId === "landlord") return "/scenes/landlord.jpg";
+  if (templateId === "doctor") return "/scenes/clinic.jpg";
+  if (templateId === "phone-call") return "/scenes/phone.jpg";
+  return "/scenes/interview.jpg";
+}
+
 export function pickNextTemplate(): SceneTemplate {
   if (typeof window === "undefined") return SCENE_TEMPLATES[0];
   try {

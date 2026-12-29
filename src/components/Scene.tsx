@@ -9,6 +9,7 @@ import {
 } from "@/lib/audio";
 import { fetchWithTimeout } from "@/lib/http";
 import {
+  getSceneBackdropPath,
   markTemplateUsed,
   pickNextTemplate,
   type SceneTemplate,
@@ -1160,8 +1161,25 @@ export function Scene({
                 ? `${landedCount} of ${words.length} words landed.`
                 : "Hold to answer out loud, release to send.";
 
+  const backdropVisible = Boolean(template) && phase !== "loading";
+  const backdropUrl = template ? getSceneBackdropPath(template.id) : null;
+
   return (
     <>
+      {backdropUrl ? (
+        <div
+          className="scene-backdrop"
+          data-visible={backdropVisible}
+          aria-hidden="true"
+        >
+          <div
+            className="scene-backdrop-photo"
+            style={{ backgroundImage: `url("${backdropUrl}")` }}
+          />
+          <div className="scene-backdrop-scrim" />
+        </div>
+      ) : null}
+
       <div className="progress-track" aria-hidden="true">
         <div
           className="progress-fill"
