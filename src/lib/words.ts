@@ -22,9 +22,14 @@ export type WordBucket = "solid" | "shaky" | "never";
 
 export const WORDS: ReadonlyArray<WordEntry> = rawWords as WordEntry[];
 
+export const MIN_WORD_COUNT = 2;
+export const MAX_WORD_COUNT = 8;
+export const DEFAULT_WORD_COUNT = 6;
+
 export const LEGACY_STORAGE_KEY = "bakbak_progress_v1";
 export const STORAGE_KEY = "bakbak_progress_v2";
 const GUIDE_KEY = "bakbak_show_guide_v1";
+const WORD_COUNT_KEY = "bakbak_word_count_v1";
 
 const FILLER_ONLY_REGEX = /^(?:um+|uh+|uhm+|hm+|er+|ah+|eh+|oh+|mm+|hmm+|shh+|well|like|so|okay|ok)+$/i;
 
@@ -246,6 +251,31 @@ export function saveShowGuidePreference(show: boolean): void {
   }
 }
 
+export function clampWordCount(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_WORD_COUNT;
+  return Math.max(MIN_WORD_COUNT, Math.min(MAX_WORD_COUNT, Math.round(value)));
+}
+
+export function loadWordCountPreference(): number {
+  if (typeof window === "undefined") return DEFAULT_WORD_COUNT;
+  try {
+    const raw = window.localStorage.getItem(WORD_COUNT_KEY);
+    if (!raw) return DEFAULT_WORD_COUNT;
+    return clampWordCount(Number(raw));
+  } catch {
+    return DEFAULT_WORD_COUNT;
+  }
+}
+
+export function saveWordCountPreference(count: number): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(WORD_COUNT_KEY, String(clampWordCount(count)));
+  } catch {
+    // Ignore storage quota errors cleanly.
+  }
+}
+
 function shuffle<T>(items: T[]): T[] {
   const copy = [...items];
   for (let i = copy.length - 1; i > 0; i -= 1) {
@@ -255,7 +285,8 @@ function shuffle<T>(items: T[]): T[] {
   return copy;
 }
 
-export function pickSixWords(progress: ProgressMap): WordEntry[] {
+export function pickWords(progress: ProgressMap, count: number): WordEntry[] {
+  const safeCount = clampWordCount(count);
   const shaky: WordEntry[] = [];
   const never: WordEntry[] = [];
   const solid: WordEntry[] = [];
@@ -273,11 +304,16 @@ export function pickSixWords(progress: ProgressMap): WordEntry[] {
     ...shuffle(solid),
   ];
 
-  return ordered.slice(0, 6);
+  return ordered.slice(0, safeCount);
 }
 
-/** Deterministic selection of the 6 shakiest words (most misses, lowest credit ratio first). */
-export function pickShakiestSixWords(progress: ProgressMap): WordEntry[] {
+export function pickSixWords(progress: ProgressMap): WordEntry[] {
+  return pickWords(progress, 6);
+}
+
+/** Deterministic selection of the shakiest words (most misses, lowest credit ratio first). */
+export function pickShakiestWords(progress: ProgressMap, count: number): WordEntry[] {
+  const safeCount = clampWordCount(count);
   const shaky: WordEntry[] = [];
   const never: WordEntry[] = [];
   const solid: WordEntry[] = [];
@@ -300,5 +336,9 @@ export function pickShakiestSixWords(progress: ProgressMap): WordEntry[] {
     return (pb?.lastSeen ?? 0) - (pa?.lastSeen ?? 0);
   });
 
-  return [...shaky, ...shuffle(never), ...shuffle(solid)].slice(0, 6);
+  return [...shaky, ...shuffle(never), ...shuffle(solid)].slice(0, safeCount);
+}
+
+export function pickShakiestSixWords(progress: ProgressMap): WordEntry[] {
+  return pickShakiestWords(progress, 6);
 }

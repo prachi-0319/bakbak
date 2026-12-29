@@ -1317,7 +1317,7 @@ export function Scene({
                 <p className="prompt-hint">{template.stake}</p>
               ) : null}
               <p className="note-line">
-                Land all six words by answering in character. Keep standing above zero.
+                Land all {words.length} words by answering in character. Keep standing above zero.
               </p>
             </div>
           ) : (phase === "lost" || phase === "done") && template ? (

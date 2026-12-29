@@ -1,23 +1,50 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Drill } from "@/components/Drill";
 import { Scene } from "@/components/Scene";
+import { WordCountSetup } from "@/components/WordCountSetup";
 import { YourWords } from "@/components/YourWords";
-import type { WordEntry } from "@/lib/words";
+import {
+  clampWordCount,
+  DEFAULT_WORD_COUNT,
+  loadWordCountPreference,
+  saveWordCountPreference,
+  type WordEntry,
+} from "@/lib/words";
+
+type Stage = "setup" | "drill" | "scene" | "words";
 
 interface BakbakAppProps {
   apiKeyConfigured: boolean;
 }
 
 export function BakbakApp({ apiKeyConfigured }: BakbakAppProps) {
-  const [stage, setStage] = useState<"drill" | "scene" | "words">("drill");
-  const [prevStage, setPrevStage] = useState<"drill" | "scene">("drill");
+  const [stage, setStage] = useState<Stage>("setup");
+  const [prevStage, setPrevStage] = useState<"setup" | "drill" | "scene">("setup");
+  const [wordCount, setWordCount] = useState<number>(DEFAULT_WORD_COUNT);
   const [sceneWords, setSceneWords] = useState<WordEntry[]>([]);
   const [presetDrillWords, setPresetDrillWords] = useState<
     WordEntry[] | undefined
   >(undefined);
   const [runId, setRunId] = useState(0);
+
+  useEffect(() => {
+    setWordCount(loadWordCountPreference());
+  }, []);
+
+  const handleWordCountChange = (nextCount: number) => {
+    const clamped = clampWordCount(nextCount);
+    setWordCount(clamped);
+    saveWordCountPreference(clamped);
+  };
+
+  const handleStartRun = () => {
+    setSceneWords([]);
+    setPresetDrillWords(undefined);
+    setRunId((n) => n + 1);
+    setStage("drill");
+  };
 
   const handleDrillComplete = (words: WordEntry[]) => {
     setSceneWords(words);
@@ -28,11 +55,11 @@ export function BakbakApp({ apiKeyConfigured }: BakbakAppProps) {
     setSceneWords([]);
     setPresetDrillWords(undefined);
     setRunId((n) => n + 1);
-    setStage("drill");
+    setStage("setup");
   };
 
   const handleOpenWords = () => {
-    if (stage === "drill" || stage === "scene") {
+    if (stage === "setup" || stage === "drill" || stage === "scene") {
       setPrevStage(stage);
     }
     setStage("words");
@@ -49,6 +76,7 @@ export function BakbakApp({ apiKeyConfigured }: BakbakAppProps) {
     return (
       <YourWords
         apiKeyConfigured={apiKeyConfigured}
+        wordCount={wordCount}
         onBack={() => setStage(prevStage)}
         onPracticeShaky={handlePracticeShaky}
       />
@@ -67,12 +95,25 @@ export function BakbakApp({ apiKeyConfigured }: BakbakAppProps) {
     );
   }
 
+  if (stage === "drill") {
+    return (
+      <Drill
+        key={`drill-${runId}`}
+        apiKeyConfigured={apiKeyConfigured}
+        wordCount={wordCount}
+        initialWords={presetDrillWords}
+        onComplete={handleDrillComplete}
+        onOpenWords={handleOpenWords}
+      />
+    );
+  }
+
   return (
-    <Drill
-      key={`drill-${runId}`}
+    <WordCountSetup
       apiKeyConfigured={apiKeyConfigured}
-      initialWords={presetDrillWords}
-      onComplete={handleDrillComplete}
+      wordCount={wordCount}
+      onChange={handleWordCountChange}
+      onStart={handleStartRun}
       onOpenWords={handleOpenWords}
     />
   );

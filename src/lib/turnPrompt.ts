@@ -15,7 +15,7 @@ export const TURN_SYSTEM_PROMPT = [
   '  - "wrong_use": She used the word with the WRONG meaning or broken sense in context. Call it out briefly in character without giving away a dictionary definition.',
   "",
   "Hard dialogue rules:",
-  "- NEVER use ANY of the six vocabulary words in reaction or nextQuestion, in ANY form (no plurals, verb tenses, adverbs, or close stems). Those words are hers to say, never yours.",
+  "- NEVER use ANY of the target vocabulary words in reaction or nextQuestion, in ANY form (no plurals, verb tenses, adverbs, or close stems). Those words are hers to say, never yours.",
   "- NEVER repeat any line or question you have already spoken (check the list of recent spoken lines).",
   "- nextQuestion must be a real, natural question inside the scene — never a definition exercise or quiz prompt.",
   "- Be generous about relevance to your question, and strict about whether the target word itself is present and used with the right meaning.",

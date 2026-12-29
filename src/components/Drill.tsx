@@ -10,10 +10,12 @@ import {
 import { fetchWithTimeout } from "@/lib/http";
 import { getSceneBackdropPath, pickNextTemplate } from "@/lib/scenes";
 import {
+  clampWordCount,
+  DEFAULT_WORD_COUNT,
   isNoAnswerTranscript,
   loadProgress,
   loadShowGuidePreference,
-  pickSixWords,
+  pickWords,
   recordWordAttempt,
   saveShowGuidePreference,
   type WordEntry,
@@ -54,6 +56,7 @@ const SILENT_AUDIO_DATA_URI =
 
 interface DrillProps {
   apiKeyConfigured: boolean;
+  wordCount?: number;
   initialWords?: WordEntry[];
   onComplete?: (words: WordEntry[]) => void;
   onOpenWords?: () => void;
@@ -89,10 +92,14 @@ function verdictLabel(verdict: Verdict): string {
 
 export function Drill({
   apiKeyConfigured,
+  wordCount = DEFAULT_WORD_COUNT,
   initialWords,
   onComplete,
   onOpenWords,
 }: DrillProps) {
+  const targetCount = clampWordCount(
+    initialWords && initialWords.length > 0 ? initialWords.length : wordCount
+  );
   const [runWords, setRunWords] = useState<WordEntry[]>([]);
   const [queue, setQueue] = useState<WordEntry[]>([]);
   const [outcomes, setOutcomes] = useState<Record<string, WordOutcome>>({});
@@ -156,8 +163,8 @@ export function Drill({
     const progress = loadProgress();
     const chosen =
       initialWords && initialWords.length > 0
-        ? initialWords.slice(0, 6)
-        : pickSixWords(progress);
+        ? initialWords.slice(0, targetCount)
+        : pickWords(progress, targetCount);
     setRunWords(chosen);
     setQueue(chosen);
     setOutcomes({});
@@ -167,7 +174,7 @@ export function Drill({
     setError(null);
     setPhase("ask");
     setTurnKey((k) => k + 1);
-  }, [initialWords, stopAudio]);
+  }, [initialWords, stopAudio, targetCount]);
 
   useEffect(() => {
     setShowGuide(loadShowGuidePreference());
@@ -852,11 +859,12 @@ export function Drill({
     }
   };
 
-  const progressFraction = Math.min(1, finishedIds.length / 6);
+  const totalInRun = Math.max(runWords.length || targetCount, 1);
+  const progressFraction = Math.min(1, finishedIds.length / totalInRun);
   const topLabel =
     phase === "done"
-      ? "6 of 6"
-      : `${Math.min(finishedIds.length + 1, 6)} of 6`;
+      ? `${totalInRun} of ${totalInRun}`
+      : `${Math.min(finishedIds.length + 1, totalInRun)} of ${totalInRun}`;
 
   const statusText = keyMissing
     ? ""
@@ -924,7 +932,9 @@ export function Drill({
 
           {phase === "done" ? (
             <div className="transcript-block fade-in">
-              <p className="transcript-text">Six words practiced.</p>
+              <p className="transcript-text">
+                {totalInRun} words practiced.
+              </p>
               <p className="prompt-hint">
                 Now use them out loud in a spoken scene.
               </p>

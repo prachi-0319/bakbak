@@ -127,6 +127,7 @@ export function computeSceneOutcomeLine(
   const safeTotal = Math.max(totalWords, 1);
   const fullWin = !lost && landedCount >= safeTotal;
   const strongWin = !lost && landedCount >= Math.max(safeTotal - 1, 1);
+  const partialWin = !lost && landedCount / safeTotal >= 0.35;
 
   if (lost) return "Thanks for your time.";
 
@@ -146,21 +147,21 @@ export function computeSceneOutcomeLine(
   if (templateId === "landlord") {
     return strongWin
       ? "Kavya signed the repair slip."
-      : landedCount >= 2
+      : partialWin
         ? "Plumber pencilled in for Friday."
         : "Kavya walked back upstairs.";
   }
   if (templateId === "doctor") {
     return strongWin
       ? "Clear recovery plan in hand."
-      : landedCount >= 2
+      : partialWin
         ? "Dr. Roopa narrowed the cause."
         : "Still unclear — follow up next week.";
   }
   if (templateId === "phone-call") {
     return strongWin
       ? "Full refund approved."
-      : landedCount >= 2
+      : partialWin
         ? "Partial credit offered."
         : "Voucher only — ticket stayed open.";
   }

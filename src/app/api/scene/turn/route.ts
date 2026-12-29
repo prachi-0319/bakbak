@@ -118,7 +118,7 @@ export async function POST(request: Request) {
       definition: typeof w.definition === "string" ? w.definition.trim() : "",
     }))
     .filter((w) => w.word.length > 0)
-    .slice(0, 6);
+    .slice(0, 8);
 
   const landedWords = Array.isArray(record.landedWords)
     ? record.landedWords.filter((w): w is string => typeof w === "string")
@@ -197,7 +197,7 @@ export async function POST(request: Request) {
     `Tone: ${template.tone}`,
     `Stalled turns so far: ${stalledTurns}${stalledTurns >= 2 ? " (push HARDER to close the deal / get a straight answer)" : ""}`,
     "",
-    `All 6 vocabulary words (FORBIDDEN for ${template.character} to ever say in ANY form):`,
+    `All ${sixWords.length} vocabulary words (FORBIDDEN for ${template.character} to ever say in ANY form):`,
     sixWords.map((w) => `- ${w.word}: ${w.definition}`).join("\n"),
     "",
     `Already landed (do not reuse as targets): ${landedWords.length ? landedWords.join(", ") : "none yet"}`,
@@ -206,7 +206,7 @@ export async function POST(request: Request) {
     `Deterministic stem check — wordPresent: ${wordPresent ? `TRUE (matched "${matchedToken}")` : "FALSE"}`,
     nextTargetHint && nextTargetHint !== currentTarget
       ? `If verdict is "landed", frame nextQuestion naturally around a moment inviting: ${nextTargetHint} (without saying it!)`
-      : `If verdict is "landed" and no words remain, ask a short wrap-up line still avoiding all 6 forbidden words.`,
+      : `If verdict is "landed" and no words remain, ask a short wrap-up line still avoiding all ${sixWords.length} forbidden words.`,
     "",
     `Last 4 exchanges:\n${exchangeText}`,
     "",

@@ -14,7 +14,7 @@ const START_SYSTEM_PROMPT = [
   '- "opening": one short line (under 18 words) setting the immediate moment and stake.',
   '- "firstQuestion": the character\'s first spoken line (1-2 short sentences, under 24 words) ending in a real question about the scene that invites the player to reply.',
   "Hard rules:",
-  "- NEVER use ANY of the six forbidden words in opening or firstQuestion, in ANY form (no plurals, verb tenses, or adverbs).",
+  "- NEVER use ANY of the forbidden words in opening or firstQuestion, in ANY form (no plurals, verb tenses, or adverbs).",
   "- Do NOT ask the player to define a word or hint at a vocabulary word.",
   "- Give the character something concrete they want right now.",
   "- Plain spoken English only. No stage directions, no markdown, no emojis.",
@@ -50,11 +50,11 @@ export async function POST(request: Request) {
       definition: typeof w.definition === "string" ? w.definition.trim() : "",
     }))
     .filter((w) => w.word.length > 0)
-    .slice(0, 6);
+    .slice(0, 8);
 
   if (words.length === 0) {
     return NextResponse.json(
-      { error: "missing_words", message: "Provide six target words." },
+      { error: "missing_words", message: "Provide between 2 and 8 target words." },
       { status: 400 }
     );
   }

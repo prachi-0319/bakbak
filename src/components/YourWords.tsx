@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchWithTimeout } from "@/lib/http";
 import {
+  clampWordCount,
   classifyWord,
+  DEFAULT_WORD_COUNT,
   formatLastSeen,
   getMissCount,
   loadProgress,
-  pickShakiestSixWords,
+  pickShakiestWords,
   WORDS,
   type ProgressMap,
   type WordEntry,
@@ -15,15 +17,18 @@ import {
 
 interface YourWordsProps {
   apiKeyConfigured: boolean;
+  wordCount?: number;
   onBack: () => void;
   onPracticeShaky: (words: WordEntry[]) => void;
 }
 
 export function YourWords({
   apiKeyConfigured,
+  wordCount = DEFAULT_WORD_COUNT,
   onBack,
   onPracticeShaky,
 }: YourWordsProps) {
+  const safeCount = clampWordCount(wordCount);
   const [progress, setProgress] = useState<ProgressMap>({});
   const [openId, setOpenId] = useState<string | null>(null);
   const [playingId, setPlayingId] = useState<string | null>(null);
@@ -260,10 +265,10 @@ export function YourWords({
             className="mic-button vault-cta"
             onClick={() => {
               stopAudio();
-              onPracticeShaky(pickShakiestSixWords(progress));
+              onPracticeShaky(pickShakiestWords(progress, safeCount));
             }}
           >
-            Practice your shaky words
+            Practice {safeCount} shaky words
           </button>
           {error ? (
             <p className="error-text" role="alert">
