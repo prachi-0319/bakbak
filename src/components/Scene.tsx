@@ -9,6 +9,8 @@ import {
 } from "@/lib/audio";
 import { fetchWithTimeout } from "@/lib/http";
 import {
+  computeSceneOutcomeLine,
+  computeSceneRank,
   computeStakeLine,
   getSceneBackdropPath,
   markTemplateUsed,
@@ -1146,9 +1148,7 @@ export function Scene({
     phase === "playing" ||
     phase === "requesting" ||
     phase === "recording" ||
-    phase === "checking" ||
-    phase === "done" ||
-    phase === "lost";
+    phase === "checking";
 
   const statusText =
     phase === "loading"
@@ -1258,8 +1258,6 @@ export function Scene({
                   const isActive =
                     !isLanded &&
                     !isSkipped &&
-                    phase !== "done" &&
-                    phase !== "lost" &&
                     currentTarget.toLowerCase() === w.word.toLowerCase();
                   const state = isLanded
                     ? "used"
@@ -1322,25 +1320,64 @@ export function Scene({
                 Land all six words by answering in character. Keep standing above zero.
               </p>
             </div>
-          ) : phase === "lost" && template ? (
-            <div className="transcript-block fade-in">
-              <p className="character-label">
-                {template.character} · {template.role}
+          ) : (phase === "lost" || phase === "done") && template ? (
+            <div className="result-card fade-in" role="region" aria-label="Scene result">
+              <div className="result-card-top">
+                <div>
+                  <p className="character-label">
+                    {template.title} · {template.character}
+                  </p>
+                  <p className="stake-line">{stakeLine}</p>
+                </div>
+                <div
+                  className="rank-badge"
+                  data-lost={phase === "lost"}
+                  aria-label={`Rank ${computeSceneRank(landedCount, words.length, standing, phase === "lost")}`}
+                >
+                  <span className="rank-label">Rank</span>
+                  <span className="rank-letter">
+                    {computeSceneRank(
+                      landedCount,
+                      words.length,
+                      standing,
+                      phase === "lost"
+                    )}
+                  </span>
+                </div>
+              </div>
+
+              <p className="transcript-text result-outcome">
+                {computeSceneOutcomeLine(
+                  template.id,
+                  landedCount,
+                  words.length,
+                  phase === "lost"
+                )}
               </p>
-              <p className="transcript-text">Thanks for your time.</p>
-              <p className="prompt-hint">
-                Standing dropped to zero. {landedCount} of {words.length} words landed.
-              </p>
-            </div>
-          ) : phase === "done" && template ? (
-            <div className="transcript-block fade-in">
-              <p className="character-label">{template.title}</p>
-              {reaction ? <p className="cover-line">{reaction}</p> : null}
-              <p className="transcript-text">
-                {landedCount === words.length ? "You held the room." : "Scene complete."}
-              </p>
-              <p className="prompt-hint">
-                {landedCount} of {words.length} words landed · Standing {standing}.
+
+              {reaction && phase === "done" ? (
+                <p className="cover-line">{reaction}</p>
+              ) : null}
+
+              <div className="result-chips" aria-label="Word results">
+                {words.map((w) => {
+                  const isLanded = landedWords.some(
+                    (lw) => lw.toLowerCase() === w.word.toLowerCase()
+                  );
+                  return (
+                    <span
+                      key={w.id}
+                      className="word-chip"
+                      data-state={isLanded ? "used" : "missed"}
+                    >
+                      {w.word}
+                    </span>
+                  );
+                })}
+              </div>
+
+              <p className="result-stats">
+                {landedCount} of {words.length} words landed · Standing {standing}
               </p>
             </div>
           ) : template ? (

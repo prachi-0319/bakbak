@@ -102,6 +102,71 @@ export function computeStakeLine(
   return `${landedCount} of ${safeTotal} landed`;
 }
 
+export type SceneRank = "S" | "A" | "B" | "C";
+
+export function computeSceneRank(
+  landedCount: number,
+  totalWords: number,
+  standing: number,
+  lost: boolean
+): SceneRank {
+  if (lost || standing <= 0) return "C";
+  const safeTotal = Math.max(totalWords, 1);
+  if (landedCount >= safeTotal && standing >= 80) return "S";
+  if (landedCount >= Math.max(safeTotal - 1, 1)) return "A";
+  if (landedCount >= Math.ceil(safeTotal * 0.5)) return "B";
+  return "C";
+}
+
+export function computeSceneOutcomeLine(
+  templateId: string,
+  landedCount: number,
+  totalWords: number,
+  lost: boolean
+): string {
+  const safeTotal = Math.max(totalWords, 1);
+  const fullWin = !lost && landedCount >= safeTotal;
+  const strongWin = !lost && landedCount >= Math.max(safeTotal - 1, 1);
+
+  if (lost) return "Thanks for your time.";
+
+  if (templateId === "market") {
+    const price = Math.round((3200 - Math.min(1, landedCount / safeTotal) * 1800) / 100) * 100;
+    return strongWin
+      ? `You walked out with the lamp for ₹${price.toLocaleString("en-IN")}.`
+      : `Price stalled at ₹${price.toLocaleString("en-IN")}.`;
+  }
+  if (templateId === "job-interview") {
+    return fullWin
+      ? "Meera made the offer."
+      : strongWin
+        ? "Strong yes from Meera."
+        : "Meera is still deciding.";
+  }
+  if (templateId === "landlord") {
+    return strongWin
+      ? "Kavya signed the repair slip."
+      : landedCount >= 2
+        ? "Plumber pencilled in for Friday."
+        : "Kavya walked back upstairs.";
+  }
+  if (templateId === "doctor") {
+    return strongWin
+      ? "Clear recovery plan in hand."
+      : landedCount >= 2
+        ? "Dr. Roopa narrowed the cause."
+        : "Still unclear — follow up next week.";
+  }
+  if (templateId === "phone-call") {
+    return strongWin
+      ? "Full refund approved."
+      : landedCount >= 2
+        ? "Partial credit offered."
+        : "Voucher only — ticket stayed open.";
+  }
+  return fullWin ? "You held the room." : "Scene complete.";
+}
+
 export function pickNextTemplate(): SceneTemplate {
   if (typeof window === "undefined") return SCENE_TEMPLATES[0];
   try {
