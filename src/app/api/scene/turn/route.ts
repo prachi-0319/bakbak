@@ -4,6 +4,8 @@ import { SARVAM_MODELS } from "@/lib/sarvam";
 import { generateSceneJsonWithFallback } from "@/lib/sceneLlm";
 import { getSceneTemplateById, SCENE_TEMPLATES } from "@/lib/scenes";
 import { TURN_SYSTEM_PROMPT } from "@/lib/turnPrompt";
+import { matchTargetWordInTranscript } from "@/lib/wordMatch";
+import { isNoAnswerTranscript } from "@/lib/words";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -182,6 +184,12 @@ export async function POST(request: Request) {
       ? lastThreeLines.map((l, idx) => `${idx + 1}. ${l}`).join("\n")
       : "(none yet)";
 
+  const { wordPresent, matchedToken } = matchTargetWordInTranscript(
+    transcript,
+    currentTarget
+  );
+  const noAnswer = isNoAnswerTranscript(transcript);
+
   const baseUserPrompt = [
     `Scene: ${template.title} — ${template.setting}`,
     `Character: ${template.character}, ${template.role}`,
@@ -195,6 +203,7 @@ export async function POST(request: Request) {
     `Already landed (do not reuse as targets): ${landedWords.length ? landedWords.join(", ") : "none yet"}`,
     `Remaining unlanded words: ${remainingWords.join(", ")}`,
     `Current target word being judged RIGHT NOW: ${currentTarget} (${currentDef})`,
+    `Deterministic stem check — wordPresent: ${wordPresent ? `TRUE (matched "${matchedToken}")` : "FALSE"}`,
     nextTargetHint && nextTargetHint !== currentTarget
       ? `If verdict is "landed", frame nextQuestion naturally around a moment inviting: ${nextTargetHint} (without saying it!)`
       : `If verdict is "landed" and no words remain, ask a short wrap-up line still avoiding all 6 forbidden words.`,
@@ -208,7 +217,11 @@ export async function POST(request: Request) {
     `Player's latest spoken reply: ${transcript || "(silence / nothing heard)"}`,
   ].join("\n");
 
-  let verdict: TurnVerdict = "gibberish";
+  let verdict: TurnVerdict = !wordPresent
+    ? noAnswer
+      ? "gibberish"
+      : "no_word"
+    : "wrong_use";
   let reaction = "";
   let nextQuestion = "";
   let regenerated = false;
@@ -221,7 +234,7 @@ export async function POST(request: Request) {
       userPrompt:
         attempt === 0
           ? baseUserPrompt
-          : `${baseUserPrompt}\n\nWARNING: Your previous draft leaked a forbidden word or repeated an earlier line. Rewrite reaction and nextQuestion strictly without ANY of these words (${allWordStrings.join(", ")}) and without repeating any of the last 3 lines.`,
+          : `${baseUserPrompt}\n\nWARNING: Your previous draft leaked a forbidden word, repeated an earlier line, or disagreed with wordPresent=${wordPresent}. ${wordPresent ? `Since wordPresent is TRUE (matched "${matchedToken}"), you MUST judge meaning-in-context and return "landed", "not_an_answer", or "wrong_use" — never "no_word" or "gibberish".` : `Since wordPresent is FALSE, return "no_word" or "gibberish".`} Rewrite reaction and nextQuestion strictly without ANY of these words (${allWordStrings.join(", ")}) and without repeating any of the last 3 lines.`,
       temperature: attempt === 0 ? 0.3 : 0.25,
       maxTokens: 320,
       preferFallback: attempt === 1,
@@ -243,8 +256,32 @@ export async function POST(request: Request) {
     const rawVerdict =
       typeof res.data.verdict === "string"
         ? (res.data.verdict.trim().toLowerCase() as TurnVerdict)
-        : "no_word";
-    verdict = VALID_VERDICTS.has(rawVerdict) ? rawVerdict : "no_word";
+        : wordPresent
+          ? "not_an_answer"
+          : noAnswer
+            ? "gibberish"
+            : "no_word";
+
+    const candidateVerdict = VALID_VERDICTS.has(rawVerdict)
+      ? rawVerdict
+      : wordPresent
+        ? "not_an_answer"
+        : noAnswer
+          ? "gibberish"
+          : "no_word";
+
+    // Deterministic enforcement of wordPresent:
+    // - If wordPresent is FALSE, never allow landed / wrong_use / not_an_answer.
+    // - If wordPresent is TRUE, model disagreed with deterministic stem check -> regenerate once via fallback.
+    let verdictMismatch = false;
+    if (!wordPresent) {
+      verdict = noAnswer || candidateVerdict === "gibberish" ? "gibberish" : "no_word";
+    } else if (candidateVerdict === "no_word" || candidateVerdict === "gibberish") {
+      verdict = "not_an_answer";
+      verdictMismatch = true;
+    } else {
+      verdict = candidateVerdict;
+    }
 
     const candReaction =
       typeof res.data.reaction === "string"
@@ -262,7 +299,13 @@ export async function POST(request: Request) {
     const repeated =
       candQuestion.length > 0 && isRepeatedLine(candQuestion, lastThreeLines);
 
-    if (candReaction && candQuestion && leaked.length === 0 && !repeated) {
+    if (
+      candReaction &&
+      candQuestion &&
+      leaked.length === 0 &&
+      !repeated &&
+      !verdictMismatch
+    ) {
       reaction = candReaction;
       nextQuestion = candQuestion;
       break;
@@ -295,6 +338,8 @@ export async function POST(request: Request) {
 
   return NextResponse.json({
     verdict,
+    wordPresent,
+    matchedToken,
     reaction,
     nextQuestion,
     regenerated,
