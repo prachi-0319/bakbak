@@ -1,0 +1,102 @@
+[
+  {
+    "id": "job-interview",
+    "title": "Job interview",
+    "setting": "A quiet glass conference room, final round for a product role.",
+    "character": "Meera",
+    "role": "Hiring manager",
+    "speaker": "simran_en_customer",
+    "wants": "To decide whether you think clearly under pressure and deserve the offer.",
+    "tone": "Brisk, sharp, faintly skeptical.",
+    "wordSlots": [
+      "Opening question about a past trend or project that faded quickly",
+      "Asking how you made a tough trade-off",
+      "Probing for an honest take on a past mistake",
+      "Asking how you calmed a tense team or hard problem",
+      "Checking how clearly you explain a complex idea",
+      "Asking about persistence on a stubborn problem",
+      "Follow-up testing judgment on next steps",
+      "Closing question before deciding on the offer"
+    ]
+  },
+  {
+    "id": "market",
+    "title": "At the market",
+    "setting": "A crowded evening stall lined with vintage watches and brass lamps.",
+    "character": "Vikram",
+    "role": "Stall owner",
+    "speaker": "shubh_enhi_ads",
+    "wants": "To sell the piece at a high price without losing a serious buyer.",
+    "tone": "Charming, wily, quick to tease.",
+    "wordSlots": [
+      "Pitching a flashy item or rare find",
+      "Pushing back when you question the price",
+      "Asking what you honestly think of the craftsmanship",
+      "Commenting on how quickly good stock disappears",
+      "Testing whether you really want to inspect it closely",
+      "Reacting to a lowball counteroffer",
+      "Trying to smooth over a flaw in the piece",
+      "Final offer before packing up the stall"
+    ]
+  },
+  {
+    "id": "landlord",
+    "title": "With the landlord",
+    "setting": "The stairwell of your apartment building after a week of broken water pipes.",
+    "character": "Kavya",
+    "role": "Landlord",
+    "speaker": "kavya_hi_conversational",
+    "wants": "To delay expensive repairs and keep the rent coming on time.",
+    "tone": "Defensive, hurried, polite on the surface.",
+    "wordSlots": [
+      "Brushing off the urgency of the leak or noise",
+      "Blaming unpredictable timing or bad luck",
+      "Giving a fuzzy promise about calling a plumber",
+      "Pushing back on your lease complaint",
+      "Reacting to your demand for clear evidence or timeline",
+      "Trying to calm down the hallway argument",
+      "Offering a small concession instead of a full fix",
+      "Closing line deciding whether she agrees to fix it"
+    ]
+  },
+  {
+    "id": "doctor",
+    "title": "Doctor's visit",
+    "setting": "A calm clinic room late in the afternoon after a long week.",
+    "character": "Dr. Roopa",
+    "role": "Physician",
+    "speaker": "roopa_hi_narration",
+    "wants": "To figure out what is causing your symptoms and get you to follow a real plan.",
+    "tone": "Warm, observant, gently blunt.",
+    "wordSlots": [
+      "Asking how often the symptom shows up",
+      "Checking energy levels and daily sleep",
+      "Asking what eases the discomfort",
+      "Clearing up confusion about the prescription or routine",
+      "Probing for honest habits you might be hiding",
+      "Helping lower worry about the test results",
+      "Checking how realistic the recovery plan feels",
+      "Final wrap-up before writing the prescription"
+    ]
+  },
+  {
+    "id": "phone-call",
+    "title": "Phone call",
+    "setting": "A late-night call to airline support after a sudden flight cancellation.",
+    "character": "Ishita",
+    "role": "Support agent",
+    "speaker": "ishita_hi_devotional",
+    "wants": "To close the ticket quickly without offering a full refund.",
+    "tone": "Scripted, tired, softens when you speak clearly.",
+    "wordSlots": [
+      "Explaining away the erratic flight schedule",
+      "Offering a vague voucher instead of cash",
+      "Asking what you actually need tonight",
+      "Pushing back on transferring you to a supervisor",
+      "Noticing you refuse to drop the issue",
+      "Trying to calm frustration on the line",
+      "Clarifying the fine print of the cancellation policy",
+      "Final line deciding whether she rebooks or refunds you"
+    ]
+  }
+]

@@ -1,9 +1,9 @@
-import { Drill } from "@/components/Drill";
+import { BakbakApp } from "@/components/BakbakApp";
 import { isSarvamKeyConfigured } from "@/lib/sarvam";
 
 export const dynamic = "force-dynamic";
 
 export default function HomePage() {
   const apiKeyConfigured = isSarvamKeyConfigured();
-  return <Drill apiKeyConfigured={apiKeyConfigured} />;
+  return <BakbakApp apiKeyConfigured={apiKeyConfigured} />;
 }
