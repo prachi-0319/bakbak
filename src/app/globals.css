@@ -654,6 +654,133 @@ body {
   color: var(--ink-muted);
 }
 
+.topbar-right {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+}
+
+.header-link {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font-family: var(--font-sans-stack);
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--ink-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--rule);
+  cursor: pointer;
+}
+
+.header-link:hover {
+  color: var(--ink);
+  text-decoration-color: var(--ink);
+}
+
+.header-link:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.vault-shell {
+  justify-content: flex-start;
+  gap: 24px;
+}
+
+.vault-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 20px;
+}
+
+.vault-headline {
+  font-size: clamp(1.9rem, 7vw, 2.3rem);
+}
+
+.vault-cta {
+  margin-top: 6px;
+}
+
+.vault-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  padding-bottom: 24px;
+}
+
+.vault-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vault-group-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.vault-empty {
+  padding: 8px 0;
+}
+
+.vault-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.vault-item {
+  border-bottom: 1px solid var(--rule);
+}
+
+.vault-row-btn {
+  width: 100%;
+  appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 12px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+
+.vault-row-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.vault-word-line {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.vault-meta {
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.vault-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 14px;
+}
+
 .status-line {
   margin: 0;
   min-height: 1.4em;

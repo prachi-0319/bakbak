@@ -53,7 +53,9 @@ const SILENT_AUDIO_DATA_URI =
 
 interface DrillProps {
   apiKeyConfigured: boolean;
+  initialWords?: WordEntry[];
   onComplete?: (words: WordEntry[]) => void;
+  onOpenWords?: () => void;
 }
 
 function describeMicError(err: unknown): string {
@@ -84,7 +86,12 @@ function verdictLabel(verdict: Verdict): string {
   return "Wrong";
 }
 
-export function Drill({ apiKeyConfigured, onComplete }: DrillProps) {
+export function Drill({
+  apiKeyConfigured,
+  initialWords,
+  onComplete,
+  onOpenWords,
+}: DrillProps) {
   const [runWords, setRunWords] = useState<WordEntry[]>([]);
   const [queue, setQueue] = useState<WordEntry[]>([]);
   const [outcomes, setOutcomes] = useState<Record<string, WordOutcome>>({});
@@ -146,7 +153,10 @@ export function Drill({ apiKeyConfigured, onComplete }: DrillProps) {
   const initRun = useCallback(() => {
     stopAudio();
     const progress = loadProgress();
-    const chosen = pickSixWords(progress);
+    const chosen =
+      initialWords && initialWords.length > 0
+        ? initialWords.slice(0, 6)
+        : pickSixWords(progress);
     setRunWords(chosen);
     setQueue(chosen);
     setOutcomes({});
@@ -156,7 +166,7 @@ export function Drill({ apiKeyConfigured, onComplete }: DrillProps) {
     setError(null);
     setPhase("ask");
     setTurnKey((k) => k + 1);
-  }, [stopAudio]);
+  }, [initialWords, stopAudio]);
 
   useEffect(() => {
     setShowGuide(loadShowGuidePreference());
@@ -875,7 +885,21 @@ export function Drill({ apiKeyConfigured, onComplete }: DrillProps) {
       <main className="shell">
         <header className="topbar">
           <h1 className="brand">BAKBAK</h1>
-          <span className="step-label">{topLabel}</span>
+          <div className="topbar-right">
+            {onOpenWords ? (
+              <button
+                type="button"
+                className="header-link"
+                onClick={() => {
+                  stopAudio();
+                  onOpenWords();
+                }}
+              >
+                Your words
+              </button>
+            ) : null}
+            <span className="step-label">{topLabel}</span>
+          </div>
         </header>
 
         <section className="stage" aria-live="polite">

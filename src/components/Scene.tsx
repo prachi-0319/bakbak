@@ -25,6 +25,7 @@ import {
 } from "@/lib/sfx";
 import {
   loadShowGuidePreference,
+  recordSceneWordOutcome,
   type WordEntry,
 } from "@/lib/words";
 
@@ -70,6 +71,7 @@ interface SceneProps {
   apiKeyConfigured: boolean;
   words: WordEntry[];
   onRestart: () => void;
+  onOpenWords?: () => void;
 }
 
 function describeMicError(err: unknown): string {
@@ -120,7 +122,12 @@ function computeMood(
   return `${character} is listening`;
 }
 
-export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
+export function Scene({
+  apiKeyConfigured,
+  words,
+  onRestart,
+  onOpenWords,
+}: SceneProps) {
   const [template, setTemplate] = useState<SceneTemplate | null>(null);
   const [opening, setOpening] = useState("");
   const [firstQuestion, setFirstQuestion] = useState("");
@@ -782,6 +789,10 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
         // ONLY "landed" advances the counter, fills the chip, drops it from the pool, and gives +15 standing.
         if (verdict === "landed") {
           playLandedSound();
+          const currentEntry = wordMapRef.current.get(currentTarget.toLowerCase());
+          if (currentEntry) {
+            recordSceneWordOutcome(currentEntry.id, "landed");
+          }
           const alreadyLanded = landedWords.some(
             (lw) => lw.toLowerCase() === currentTarget.toLowerCase()
           );
@@ -873,6 +884,10 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
           ? skippedWords
           : [...skippedWords, currentTarget];
         setSkippedWords(nextSkipped);
+        const skippedEntry = wordMapRef.current.get(currentTarget.toLowerCase());
+        if (skippedEntry) {
+          recordSceneWordOutcome(skippedEntry.id, "missed");
+        }
         setLastOutcome("miss");
 
         if (!nextTargetIfLanded) {
@@ -1158,7 +1173,22 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
         <div>
           <header className="topbar">
             <h1 className="brand">BAKBAK</h1>
-            <span className="step-label">{topLabel}</span>
+            <div className="topbar-right">
+              {onOpenWords ? (
+                <button
+                  type="button"
+                  className="header-link"
+                  onClick={() => {
+                    cancelInFlightTts();
+                    stopAmbience();
+                    onOpenWords();
+                  }}
+                >
+                  Your words
+                </button>
+              ) : null}
+              <span className="step-label">{topLabel}</span>
+            </div>
           </header>
 
           {showHud && template ? (
