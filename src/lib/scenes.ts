@@ -53,6 +53,55 @@ export function getSceneBackdropPath(templateId: string): string {
   return "/scenes/interview.jpg";
 }
 
+export function computeStakeLine(
+  templateId: string,
+  landedCount: number,
+  totalWords: number,
+  lost = false
+): string {
+  const safeTotal = Math.max(totalWords, 1);
+  const ratio = Math.min(1, Math.max(0, landedCount / safeTotal));
+
+  if (templateId === "market") {
+    const price = Math.round((3200 - ratio * (3200 - 1400)) / 100) * 100;
+    const formatted = price.toLocaleString("en-IN");
+    return lost
+      ? `Lamp price: ₹${formatted} · no deal`
+      : `Lamp price: ₹${formatted}`;
+  }
+
+  if (templateId === "job-interview") {
+    if (lost) return "Meera's verdict: Pass";
+    if (landedCount >= safeTotal) return "Meera's verdict: Offer";
+    if (landedCount >= Math.ceil(safeTotal * 0.65)) return "Meera's verdict: Strong yes";
+    if (landedCount >= Math.ceil(safeTotal * 0.3)) return "Meera's verdict: Considering";
+    return "Meera's verdict: Skeptical";
+  }
+
+  if (templateId === "landlord") {
+    if (lost) return "Repair status: Walked away";
+    if (landedCount >= Math.max(safeTotal - 1, 1)) return "Repair status: Signed";
+    if (landedCount >= Math.ceil(safeTotal * 0.3)) return "Repair status: Plumber Friday";
+    return "Repair status: Stalling";
+  }
+
+  if (templateId === "doctor") {
+    if (lost) return "Plan status: Unresolved";
+    if (landedCount >= Math.max(safeTotal - 1, 1)) return "Plan status: Clear plan";
+    if (landedCount >= Math.ceil(safeTotal * 0.3)) return "Plan status: Root cause found";
+    return "Plan status: Unclear";
+  }
+
+  if (templateId === "phone-call") {
+    if (lost) return "Refund status: Ticket closed";
+    if (landedCount >= Math.max(safeTotal - 1, 1)) return "Refund status: Full refund";
+    if (landedCount >= Math.ceil(safeTotal * 0.3)) return "Refund status: Partial credit";
+    return "Refund status: Voucher only";
+  }
+
+  return `${landedCount} of ${safeTotal} landed`;
+}
+
 export function pickNextTemplate(): SceneTemplate {
   if (typeof window === "undefined") return SCENE_TEMPLATES[0];
   try {

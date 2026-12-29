@@ -9,6 +9,7 @@ import {
 } from "@/lib/audio";
 import { fetchWithTimeout } from "@/lib/http";
 import {
+  computeStakeLine,
   getSceneBackdropPath,
   markTemplateUsed,
   pickNextTemplate,
@@ -1137,6 +1138,9 @@ export function Scene({
   const moodLine = template
     ? computeMood(template.character, standing, lastOutcome)
     : "Listening";
+  const stakeLine = template
+    ? computeStakeLine(template.id, landedCount, words.length, phase === "lost")
+    : "";
 
   const showHud =
     phase === "playing" ||
@@ -1212,9 +1216,12 @@ export function Scene({
           {showHud && template ? (
             <div className="scene-hud">
               <div className="standing-row">
-                <p className="mood-text" data-low={isLowStanding}>
-                  {moodLine}
-                </p>
+                <div className="mood-stack">
+                  <p className="mood-text" data-low={isLowStanding}>
+                    {moodLine}
+                  </p>
+                  <p className="stake-line">{stakeLine}</p>
+                </div>
                 <div
                   className="standing-meter"
                   aria-label={`Standing ${standing} out of 100`}
