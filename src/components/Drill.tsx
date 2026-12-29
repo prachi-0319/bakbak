@@ -112,12 +112,39 @@ export function Drill({ apiKeyConfigured, onComplete }: DrillProps) {
   const audioUnlockedRef = useRef(false);
   const ttsCacheRef = useRef<Map<string, string>>(new Map());
   const activeFeedbackUrlRef = useRef<string | null>(null);
+  const ttsAbortRef = useRef<AbortController | null>(null);
+  const ttsSeqRef = useRef(0);
 
   const currentWord = queue[0] ?? null;
   const isReviewTurn =
     currentWord !== null && finishedIds.includes(currentWord.id);
 
+  const stopAudio = useCallback(() => {
+    ttsSeqRef.current += 1;
+    if (ttsAbortRef.current) {
+      ttsAbortRef.current.abort();
+      ttsAbortRef.current = null;
+    }
+    const audio = audioRef.current;
+    if (audio) {
+      audio.pause();
+      audio.currentTime = 0;
+      audio.removeAttribute("src");
+      try {
+        audio.load();
+      } catch {
+        // Ignore load errors during teardown.
+      }
+    }
+    if (activeFeedbackUrlRef.current) {
+      URL.revokeObjectURL(activeFeedbackUrlRef.current);
+      activeFeedbackUrlRef.current = null;
+    }
+    setSpeakingTag(null);
+  }, []);
+
   const initRun = useCallback(() => {
+    stopAudio();
     const progress = loadProgress();
     const chosen = pickSixWords(progress);
     setRunWords(chosen);
@@ -129,7 +156,7 @@ export function Drill({ apiKeyConfigured, onComplete }: DrillProps) {
     setError(null);
     setPhase("ask");
     setTurnKey((k) => k + 1);
-  }, []);
+  }, [stopAudio]);
 
   useEffect(() => {
     setShowGuide(loadShowGuidePreference());
@@ -164,15 +191,6 @@ export function Drill({ apiKeyConfigured, onComplete }: DrillProps) {
     }
   }, []);
 
-  const stopAudio = useCallback(() => {
-    const audio = audioRef.current;
-    if (audio) {
-      audio.pause();
-      audio.currentTime = 0;
-    }
-    setSpeakingTag(null);
-  }, []);
-
   useEffect(() => {
     mountedRef.current = true;
     const cache = ttsCacheRef.current;
@@ -188,8 +206,19 @@ export function Drill({ apiKeyConfigured, onComplete }: DrillProps) {
         }
       }
       stopStream();
+      ttsSeqRef.current += 1;
+      if (ttsAbortRef.current) {
+        ttsAbortRef.current.abort();
+        ttsAbortRef.current = null;
+      }
       if (audioRef.current) {
         audioRef.current.pause();
+        audioRef.current.removeAttribute("src");
+        try {
+          audioRef.current.load();
+        } catch {
+          // Ignore teardown load errors.
+        }
       }
       for (const url of cache.values()) {
         URL.revokeObjectURL(url);
@@ -201,6 +230,13 @@ export function Drill({ apiKeyConfigured, onComplete }: DrillProps) {
       }
     };
   }, [clearTimers, stopStream]);
+
+  // Cancel any playing or in-flight audio whenever the active word or turn changes.
+  useEffect(() => {
+    return () => {
+      stopAudio();
+    };
+  }, [currentWord?.id, turnKey, stopAudio]);
 
   const ensureAudioElement = useCallback((): HTMLAudioElement => {
     if (!audioRef.current) {
@@ -239,7 +275,11 @@ export function Drill({ apiKeyConfigured, onComplete }: DrillProps) {
   }, [ensureAudioElement]);
 
   const fetchTtsUrl = useCallback(
-    async (text: string, cacheKey?: string): Promise<string | null> => {
+    async (
+      text: string,
+      opts?: { cacheKey?: string; seq?: number; signal?: AbortSignal }
+    ): Promise<string | null> => {
+      const cacheKey = opts?.cacheKey;
       if (cacheKey && ttsCacheRef.current.has(cacheKey)) {
         return ttsCacheRef.current.get(cacheKey) ?? null;
       }
@@ -249,10 +289,15 @@ export function Drill({ apiKeyConfigured, onComplete }: DrillProps) {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: opts?.signal,
           body: JSON.stringify({ text, language_code: "en-IN" }),
         },
         15000
       );
+
+      if (opts?.seq !== undefined && opts.seq !== ttsSeqRef.current) {
+        return null;
+      }
 
       if (!response.ok) {
         const payload = (await response.json().catch(() => null)) as
@@ -269,6 +314,13 @@ export function Drill({ apiKeyConfigured, onComplete }: DrillProps) {
       }
 
       const blob = await response.blob();
+      if (opts?.seq !== undefined && opts.seq !== ttsSeqRef.current) {
+        return null;
+      }
+      if (!mountedRef.current) {
+        return null;
+      }
+
       const url = URL.createObjectURL(blob);
 
       if (cacheKey) {
@@ -286,7 +338,8 @@ export function Drill({ apiKeyConfigured, onComplete }: DrillProps) {
   );
 
   const playUrl = useCallback(
-    async (url: string, tag: string) => {
+    async (url: string, tag: string, seq?: number) => {
+      if (seq !== undefined && seq !== ttsSeqRef.current) return;
       const el = ensureAudioElement();
       el.pause();
       el.currentTime = 0;
@@ -297,7 +350,9 @@ export function Drill({ apiKeyConfigured, onComplete }: DrillProps) {
         await el.play();
       } catch {
         // Mobile autoplay can still be blocked on Low Power Mode; replay button stays available.
-        if (mountedRef.current) setSpeakingTag(null);
+        if (mountedRef.current && (seq === undefined || seq === ttsSeqRef.current)) {
+          setSpeakingTag(null);
+        }
       }
     },
     [ensureAudioElement]
@@ -307,43 +362,74 @@ export function Drill({ apiKeyConfigured, onComplete }: DrillProps) {
     if (!currentWord || keyMissing) return;
     setError(null);
     unlockAudio();
+    stopAudio();
+    const seq = ttsSeqRef.current;
+    const controller = new AbortController();
+    ttsAbortRef.current = controller;
     try {
       setSpeakingTag("word");
-      const url = await fetchTtsUrl(currentWord.word, `word:${currentWord.id}`);
-      if (!url || !mountedRef.current) return;
-      await playUrl(url, "word");
+      const url = await fetchTtsUrl(currentWord.word, {
+        cacheKey: `word:${currentWord.id}`,
+        seq,
+        signal: controller.signal,
+      });
+      if (!url || !mountedRef.current || seq !== ttsSeqRef.current) return;
+      await playUrl(url, "word", seq);
     } catch (err) {
+      if (seq !== ttsSeqRef.current) return;
       if (mountedRef.current) {
         setSpeakingTag(null);
         setError(
           err instanceof Error ? err.message : "Could not play word audio."
         );
       }
+    } finally {
+      if (ttsAbortRef.current === controller) {
+        ttsAbortRef.current = null;
+      }
     }
-  }, [currentWord, fetchTtsUrl, keyMissing, playUrl, unlockAudio]);
+  }, [currentWord, fetchTtsUrl, keyMissing, playUrl, stopAudio, unlockAudio]);
 
   const handleReplayFeedback = useCallback(async () => {
     if (!grade || keyMissing) return;
     setError(null);
     unlockAudio();
-    try {
-      if (activeFeedbackUrlRef.current) {
-        await playUrl(activeFeedbackUrlRef.current, "feedback");
-        return;
+    const existingUrl = activeFeedbackUrlRef.current;
+    if (existingUrl) {
+      ttsSeqRef.current += 1;
+      if (ttsAbortRef.current) {
+        ttsAbortRef.current.abort();
+        ttsAbortRef.current = null;
       }
+      await playUrl(existingUrl, "feedback", ttsSeqRef.current);
+      return;
+    }
+    stopAudio();
+    const seq = ttsSeqRef.current;
+    const controller = new AbortController();
+    ttsAbortRef.current = controller;
+    try {
       setSpeakingTag("feedback");
-      const url = await fetchTtsUrl(grade.feedback);
-      if (!url || !mountedRef.current) return;
-      await playUrl(url, "feedback");
+      const url = await fetchTtsUrl(grade.feedback, {
+        seq,
+        signal: controller.signal,
+      });
+      if (!url || !mountedRef.current || seq !== ttsSeqRef.current) return;
+      await playUrl(url, "feedback", seq);
     } catch (err) {
+      if (seq !== ttsSeqRef.current) return;
       if (mountedRef.current) {
         setSpeakingTag(null);
         setError(
           err instanceof Error ? err.message : "Could not play feedback audio."
         );
       }
+    } finally {
+      if (ttsAbortRef.current === controller) {
+        ttsAbortRef.current = null;
+      }
     }
-  }, [fetchTtsUrl, grade, keyMissing, playUrl, unlockAudio]);
+  }, [fetchTtsUrl, grade, keyMissing, playUrl, stopAudio, unlockAudio]);
 
   const evaluateRecording = useCallback(
     async (blob: Blob, rawMime: string, word: WordEntry) => {
@@ -491,14 +577,25 @@ export function Drill({ apiKeyConfigured, onComplete }: DrillProps) {
         setError(null);
         setPhase("feedback");
 
-        // 3. Speak the feedback (bulbul:v4-flash)
+        // 3. Speak the feedback (bulbul:v4-flash) with sequence cancellation guard
+        stopAudio();
+        const ttsSeq = ttsSeqRef.current;
+        const ttsController = new AbortController();
+        ttsAbortRef.current = ttsController;
         try {
-          const ttsUrl = await fetchTtsUrl(feedback);
-          if (ttsUrl && mountedRef.current) {
-            await playUrl(ttsUrl, "feedback");
+          const ttsUrl = await fetchTtsUrl(feedback, {
+            seq: ttsSeq,
+            signal: ttsController.signal,
+          });
+          if (ttsUrl && mountedRef.current && ttsSeq === ttsSeqRef.current) {
+            await playUrl(ttsUrl, "feedback", ttsSeq);
           }
         } catch {
-          // Non-fatal: the feedback text is already visible on screen.
+          // Non-fatal or aborted on Next/unmount: feedback text is already visible.
+        } finally {
+          if (ttsAbortRef.current === ttsController) {
+            ttsAbortRef.current = null;
+          }
         }
       } catch (err) {
         if (mountedRef.current) {
@@ -511,7 +608,7 @@ export function Drill({ apiKeyConfigured, onComplete }: DrillProps) {
         }
       }
     },
-    [fetchTtsUrl, playUrl]
+    [fetchTtsUrl, playUrl, stopAudio]
   );
 
   const stopRecording = useCallback(() => {
@@ -716,10 +813,6 @@ export function Drill({ apiKeyConfigured, onComplete }: DrillProps) {
   const handleNext = () => {
     if (phase !== "feedback") return;
     stopAudio();
-    if (activeFeedbackUrlRef.current) {
-      URL.revokeObjectURL(activeFeedbackUrlRef.current);
-      activeFeedbackUrlRef.current = null;
-    }
 
     if (!currentWord || !grade) return;
 
