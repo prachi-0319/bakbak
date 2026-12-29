@@ -1,0 +1,282 @@
+[
+  {
+    "id": "ephemeral",
+    "word": "ephemeral",
+    "devanagari": "एफ़ेमेरल",
+    "definition": "lasting for a very short time",
+    "example": "The morning mist was ephemeral, vanishing minutes after the sun cleared the ridge."
+  },
+  {
+    "id": "pragmatic",
+    "word": "pragmatic",
+    "devanagari": "प्रैग्मैटिक",
+    "definition": "dealing with problems sensibly and realistically rather than theoretically",
+    "example": "She took a pragmatic approach to the budget cut and kept the team's most useful tools."
+  },
+  {
+    "id": "ambivalent",
+    "word": "ambivalent",
+    "devanagari": "ऐम्बिवैलेंट",
+    "definition": "having mixed feelings or contradictory ideas about something",
+    "example": "He felt ambivalent about the promotion because it meant twice the travel."
+  },
+  {
+    "id": "candid",
+    "word": "candid",
+    "devanagari": "कैन्डिड",
+    "definition": "truthful, direct, and straightforward",
+    "example": "I appreciate your candid feedback on the draft, even the hard parts."
+  },
+  {
+    "id": "alleviate",
+    "word": "alleviate",
+    "devanagari": "अलीविएट",
+    "definition": "to make suffering, pain, or a problem less severe",
+    "example": "A short walk after lunch helped alleviate the headache."
+  },
+  {
+    "id": "ubiquitous",
+    "word": "ubiquitous",
+    "devanagari": "यूबिक्विटस",
+    "definition": "present, appearing, or found everywhere",
+    "example": "QR code menus have become ubiquitous in city cafes."
+  },
+  {
+    "id": "eloquent",
+    "word": "eloquent",
+    "devanagari": "एलक्वेंट",
+    "definition": "fluent, persuasive, and graceful in speaking or writing",
+    "example": "She gave an eloquent toast that left the entire table quiet."
+  },
+  {
+    "id": "fastidious",
+    "word": "fastidious",
+    "devanagari": "फ़ैस्टिडियस",
+    "definition": "very attentive to detail, accuracy, and cleanliness",
+    "example": "The landlord was fastidious about keeping the stairwell spotless."
+  },
+  {
+    "id": "frugal",
+    "word": "frugal",
+    "devanagari": "फ़्रूगल",
+    "definition": "careful and economical with money or resources",
+    "example": "They stayed frugal all year so they could pay off the loan early."
+  },
+  {
+    "id": "lucid",
+    "word": "lucid",
+    "devanagari": "लूसिड",
+    "definition": "clear and easy to understand",
+    "example": "The doctor gave a lucid explanation of the test results without any jargon."
+  },
+  {
+    "id": "mitigate",
+    "word": "mitigate",
+    "devanagari": "मिटिगेट",
+    "definition": "to make something less severe, serious, or painful",
+    "example": "Adding backup servers helped mitigate the risk of another outage."
+  },
+  {
+    "id": "obscure",
+    "word": "obscure",
+    "devanagari": "ऑब्सक्योर",
+    "definition": "not well known, or difficult to see or understand",
+    "example": "He cited an obscure clause buried on the last page of the lease."
+  },
+  {
+    "id": "ostentatious",
+    "word": "ostentatious",
+    "devanagari": "ऑस्टेंटेशस",
+    "definition": "showy and designed to impress or attract attention",
+    "example": "The lobby was ostentatious, with gold trim on every door."
+  },
+  {
+    "id": "resilient",
+    "word": "resilient",
+    "devanagari": "रेज़िलिएंट",
+    "definition": "able to recover quickly from setbacks or difficult conditions",
+    "example": "Our small team proved remarkably resilient after the client pulled out."
+  },
+  {
+    "id": "scrutinize",
+    "word": "scrutinize",
+    "devanagari": "स्क्रूटिनाइज़",
+    "definition": "to examine or inspect very closely and carefully",
+    "example": "Before signing, scrutinize the cancellation fees in the contract."
+  },
+  {
+    "id": "superfluous",
+    "word": "superfluous",
+    "devanagari": "सूपरफ़्लुअस",
+    "definition": "unnecessary because it is more than enough",
+    "example": "Cut the superfluous adjectives so the pitch gets to the point faster."
+  },
+  {
+    "id": "taciturn",
+    "word": "taciturn",
+    "devanagari": "टैसिटर्न",
+    "definition": "reserved or quiet in speech, saying very little",
+    "example": "My uncle is taciturn around strangers but tells great stories at dinner."
+  },
+  {
+    "id": "tenacious",
+    "word": "tenacious",
+    "devanagari": "टेनेशस",
+    "definition": "persistent and determined, refusing to give up easily",
+    "example": "She was tenacious about following up until the refund cleared."
+  },
+  {
+    "id": "vague",
+    "word": "vague",
+    "devanagari": "वेग",
+    "definition": "unclear, imprecise, or lacking specific detail",
+    "example": "They gave only a vague timeline for repairing the water leak."
+  },
+  {
+    "id": "voracious",
+    "word": "voracious",
+    "devanagari": "वोरेशस",
+    "definition": "having a huge appetite or eager desire for something",
+    "example": "She is a voracious reader who finishes two novels a week."
+  },
+  {
+    "id": "zealous",
+    "word": "zealous",
+    "devanagari": "ज़ेलस",
+    "definition": "intensely enthusiastic and passionate about a cause or goal",
+    "example": "He was a zealous defender of local bike lanes at every council meeting."
+  },
+  {
+    "id": "apathetic",
+    "word": "apathetic",
+    "devanagari": "ऐपथेटिक",
+    "definition": "showing little or no interest, enthusiasm, or concern",
+    "example": "Voters grew apathetic after hearing the same promises twice."
+  },
+  {
+    "id": "bolster",
+    "word": "bolster",
+    "devanagari": "बोल्स्टर",
+    "definition": "to support, strengthen, or prop up",
+    "example": "The strong quarterly numbers helped bolster confidence in the plan."
+  },
+  {
+    "id": "capricious",
+    "word": "capricious",
+    "devanagari": "कप्रिशस",
+    "definition": "prone to sudden and unpredictable changes in mood or behavior",
+    "example": "Monsoon weather here is capricious, switching from bright sun to downpour."
+  },
+  {
+    "id": "defer",
+    "word": "defer",
+    "devanagari": "डिफ़र",
+    "definition": "to put off until a later time, or to yield respectfully to someone's judgment",
+    "example": "Let us defer that pricing decision until we see the final quote."
+  },
+  {
+    "id": "erratic",
+    "word": "erratic",
+    "devanagari": "एरैटिक",
+    "definition": "unpredictable, irregular, or inconsistent in pattern",
+    "example": "The building's Wi-Fi has been erratic all morning."
+  },
+  {
+    "id": "fervent",
+    "word": "fervent",
+    "devanagari": "फ़र्वेंट",
+    "definition": "showing intense and sincere passion or conviction",
+    "example": "She made a fervent plea to keep the neighborhood library open late."
+  },
+  {
+    "id": "gregarious",
+    "word": "gregarious",
+    "devanagari": "ग्रिगेरियस",
+    "definition": "sociable and fond of being in other people's company",
+    "example": "He is naturally gregarious and knows half the shopkeepers on the street."
+  },
+  {
+    "id": "harangue",
+    "word": "harangue",
+    "devanagari": "हरैंग",
+    "definition": "a long, aggressive, or lecturing speech",
+    "example": "We endured a ten-minute harangue about leaving lights on in the hallway."
+  },
+  {
+    "id": "impetuous",
+    "word": "impetuous",
+    "devanagari": "इम्पेट्युअस",
+    "definition": "acting quickly without careful thought or planning",
+    "example": "Signing the lease on the spot felt impetuous once we saw the street noise."
+  },
+  {
+    "id": "juxtapose",
+    "word": "juxtapose",
+    "devanagari": "जक्स्टापोज़",
+    "definition": "to place two things close together for contrast or comparison",
+    "example": "The photo series juxtaposes quiet courtyards with crowded flyovers."
+  },
+  {
+    "id": "lethargic",
+    "word": "lethargic",
+    "devanagari": "लिथार्जिक",
+    "definition": "sluggish, drowsy, and lacking energy",
+    "example": "The humidity left everyone feeling lethargic by mid-afternoon."
+  },
+  {
+    "id": "mundane",
+    "word": "mundane",
+    "devanagari": "मन्डेन",
+    "definition": "ordinary, dull, and lacking excitement",
+    "example": "Most of the job was mundane paperwork, punctuated by an occasional crisis."
+  },
+  {
+    "id": "nuance",
+    "word": "nuance",
+    "devanagari": "न्यूआन्स",
+    "definition": "a subtle difference in meaning, tone, or expression",
+    "example": "That single word changes the nuance of the entire apology."
+  },
+  {
+    "id": "placate",
+    "word": "placate",
+    "devanagari": "प्लेकेट",
+    "definition": "to calm someone down and make them less angry",
+    "example": "A sincere callback did more to placate the customer than the coupon."
+  },
+  {
+    "id": "quell",
+    "word": "quell",
+    "devanagari": "क्वेल",
+    "definition": "to put an end to or suppress something like fear, rumors, or unrest",
+    "example": "The manager sent a quick note to quell rumors about layoffs."
+  },
+  {
+    "id": "reticent",
+    "word": "reticent",
+    "devanagari": "रेटिसेंट",
+    "definition": "reluctant to speak or reveal one's thoughts and feelings",
+    "example": "He was reticent about his salary expectations during the first call."
+  },
+  {
+    "id": "sporadic",
+    "word": "sporadic",
+    "devanagari": "स्पोरैडिक",
+    "definition": "occurring at irregular intervals, only here and there",
+    "example": "I have been getting sporadic headaches ever since my glasses broke."
+  },
+  {
+    "id": "tangible",
+    "word": "tangible",
+    "devanagari": "टैन्जिबल",
+    "definition": "clear, real, and definite enough to touch or measure",
+    "example": "We need tangible results before asking for another extension."
+  },
+  {
+    "id": "vindicate",
+    "word": "vindicate",
+    "devanagari": "विन्डिकेट",
+    "definition": "to clear someone of blame or prove that they were right",
+    "example": "The inspection report helped vindicate our claim about the faulty wiring."
+  }
+]
