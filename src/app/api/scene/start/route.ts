@@ -91,7 +91,7 @@ export async function POST(request: Request) {
     });
 
     if (!res.ok) {
-      if (attempt === 0 && res.status === 503) {
+      if (attempt === 0 && res.message === "GEMINI_API_KEY is not set on the server.") {
         return NextResponse.json(
           { error: "gemini_key_not_set", message: res.message },
           { status: 503 }
