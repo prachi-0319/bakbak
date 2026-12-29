@@ -9,6 +9,7 @@ export interface SceneTemplate {
   role: string;
   speaker: string;
   wants: string;
+  stake?: string;
   tone: string;
   wordSlots: string[];
 }

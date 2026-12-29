@@ -34,7 +34,70 @@ html[data-surface="scene"] {
 }
 
 html[data-surface="scene"] body {
-  background-color: var(--bg-scene);
+  background: linear-gradient(170deg, #edf1f2 0%, #e4eaed 100%);
+  position: relative;
+}
+
+html[data-surface="scene"][data-scene="market"] {
+  --bg-scene: #f3ebe1;
+  --rule-scene: #d9cdc0;
+}
+
+html[data-surface="scene"][data-scene="market"] body {
+  background: linear-gradient(172deg, #f5ede3 0%, #eadfce 100%);
+}
+
+html[data-surface="scene"][data-scene="job-interview"] {
+  --bg-scene: #edf1f4;
+  --rule-scene: #ced7df;
+}
+
+html[data-surface="scene"][data-scene="job-interview"] body {
+  background: linear-gradient(170deg, #eff3f6 0%, #e1e8ee 100%);
+}
+
+html[data-surface="scene"][data-scene="landlord"] {
+  --bg-scene: #eaeeef;
+  --rule-scene: #ccd4d7;
+}
+
+html[data-surface="scene"][data-scene="landlord"] body {
+  background: linear-gradient(172deg, #edf0f1 0%, #dde4e7 100%);
+}
+
+html[data-surface="scene"][data-scene="doctor"] {
+  --bg-scene: #edf2ee;
+  --rule-scene: #cdd8d1;
+}
+
+html[data-surface="scene"][data-scene="doctor"] body {
+  background: linear-gradient(172deg, #eff4f0 0%, #e1eae4 100%);
+}
+
+html[data-surface="scene"][data-scene="phone-call"] {
+  --bg-scene: #eeedf2;
+  --rule-scene: #d2d0dc;
+}
+
+html[data-surface="scene"][data-scene="phone-call"] body {
+  background: linear-gradient(172deg, #f0eff4 0%, #e3e2ec 100%);
+}
+
+/* Very light paper grain overlay so pastel scene backdrops never read as flat white. */
+html[data-surface="scene"] body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.04;
+  z-index: 0;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+}
+
+html[data-surface="scene"] .shell {
+  position: relative;
+  z-index: 1;
 }
 
 body {

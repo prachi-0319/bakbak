@@ -176,9 +176,15 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
 
     return () => {
       delete document.documentElement.dataset.surface;
+      delete document.documentElement.dataset.scene;
       if (meta && prevTheme) meta.setAttribute("content", prevTheme);
     };
   }, []);
+
+  useEffect(() => {
+    if (!template) return;
+    document.documentElement.dataset.scene = template.id;
+  }, [template]);
 
   const clearTimers = useCallback(() => {
     if (timerRef.current !== null) {
@@ -1040,7 +1046,10 @@ export function Scene({ apiKeyConfigured, words, onRestart }: SceneProps) {
                 {template.character} · {template.role}
               </p>
               <p className="transcript-text">{opening}</p>
-              <p className="prompt-hint">
+              {template.stake ? (
+                <p className="prompt-hint">{template.stake}</p>
+              ) : null}
+              <p className="note-line">
                 Land all six words by answering in character. Keep standing above zero.
               </p>
             </div>

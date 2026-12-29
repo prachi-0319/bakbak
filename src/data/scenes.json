@@ -6,7 +6,8 @@
     "character": "Meera",
     "role": "Hiring manager",
     "speaker": "simran_en_customer",
-    "wants": "To decide whether you think clearly under pressure and deserve the offer.",
+    "wants": "To decide whether you think clearly under pressure and deserve the offer before she moves to the next candidate.",
+    "stake": "One open seat left; she has another finalist waiting outside.",
     "tone": "Brisk, sharp, faintly skeptical.",
     "wordSlots": [
       "Opening question about a past trend or project that faded quickly",
@@ -26,7 +27,8 @@
     "character": "Vikram",
     "role": "Stall owner",
     "speaker": "shubh_enhi_ads",
-    "wants": "To sell the piece at a high price without losing a serious buyer.",
+    "wants": "To close the sale on his last vintage brass lamp at a high price before packing up the stall. If you stall, he gets pushier and hints another buyer is waiting.",
+    "stake": "Closing time; he wants to sell this brass lamp before he packs up.",
     "tone": "Charming, wily, quick to tease.",
     "wordSlots": [
       "Pitching a flashy item or rare find",
@@ -46,7 +48,8 @@
     "character": "Kavya",
     "role": "Landlord",
     "speaker": "kavya_hi_conversational",
-    "wants": "To delay expensive repairs and keep the rent coming on time.",
+    "wants": "To delay expensive pipe repairs and keep your rent on time. If you hesitate, she tries to brush you off and end the talk.",
+    "stake": "One week without steady water; she wants to walk upstairs without committing.",
     "tone": "Defensive, hurried, polite on the surface.",
     "wordSlots": [
       "Brushing off the urgency of the leak or noise",
@@ -66,7 +69,8 @@
     "character": "Dr. Roopa",
     "role": "Physician",
     "speaker": "roopa_hi_narration",
-    "wants": "To figure out what is causing your symptoms and get you to follow a real plan.",
+    "wants": "To pin down what is causing your symptoms and get a straight commitment to her recovery plan before her next patient arrives.",
+    "stake": "Ten minutes left in the appointment; she wants an honest answer.",
     "tone": "Warm, observant, gently blunt.",
     "wordSlots": [
       "Asking how often the symptom shows up",
@@ -86,7 +90,8 @@
     "character": "Ishita",
     "role": "Support agent",
     "speaker": "ishita_hi_devotional",
-    "wants": "To close the ticket quickly without offering a full refund.",
+    "wants": "To close the support ticket quickly with a voucher instead of issuing a full cash refund.",
+    "stake": "Last flight of the night; she wants to hang up with the ticket closed.",
     "tone": "Scripted, tired, softens when you speak clearly.",
     "wordSlots": [
       "Explaining away the erratic flight schedule",
